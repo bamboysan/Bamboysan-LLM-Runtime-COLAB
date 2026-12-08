@@ -147,6 +147,22 @@ def main():
 
     # 7. Cell 2 & GATEWAY_CODE unit tests
     assert ns2["normalize_custom_url"]("api.domain.com/") == "https://api.domain.com"
+    assert ns2["normalize_ngrok_domain"]("https://my-app.ngrok-free.app/v1") == "my-app.ngrok-free.app"
+    assert ns2["normalize_ngrok_domain"]("my-app.ngrok-free.app/") == "my-app.ngrok-free.app"
+    fake_cf_log = (
+        'ERR Post "https://api.trycloudflare.com/tunnel": retrying\n'
+        'INF https://www.trycloudflare.com\n'
+        'INF |  https://alpha-beta-gamma.trycloudflare.com  |\n'
+    )
+    assert ns2["extract_trycloudflare_url"](fake_cf_log) == "https://alpha-beta-gamma.trycloudflare.com"
+    assert ns2["extract_trycloudflare_url"]('Post "https://api.trycloudflare.com/tunnel"') is None
+    assert 404 not in ns2["VALID_HEALTH_CODES"] and 403 not in ns2["VALID_HEALTH_CODES"]
+    assert 200 in ns2["VALID_HEALTH_CODES"] and 401 in ns2["VALID_HEALTH_CODES"]
+    assert ns2["proc_alive"](type("P", (), {"poll": lambda self: None})(), 999999) is True
+    assert ns2["proc_alive"](type("P", (), {"poll": lambda self: 1})(), 999999) is False
+    assert "--protocol" in c2 and "http2" in c2
+    assert '"accept-encoding"' in ns2["GATEWAY_CODE"] and '"origin"' in ns2["GATEWAY_CODE"]
+    assert "CF-Connecting-IP" in ns2["GATEWAY_CODE"] and "X-Accel-Buffering" in ns2["GATEWAY_CODE"]
     snippets = ns2["build_client_snippets"]("https://api.domain.com", "sk-test123", "my-model:latest")
     assert len(snippets) == 3 and "OpenAI(" in snippets[1][1]
 

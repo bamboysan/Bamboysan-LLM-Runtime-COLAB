@@ -2,6 +2,19 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## [2.1.1] - 2026-12-08
+
+### Fixed
+- **Gateway Restart Race Condition**: `stop_all_previous_services` now waits until ports `11435` / `3080`, `ollama_gateway.py`, and `cloudflared` have fully exited before launching replacements, preventing `Address already in use` and false-positive port checks.
+- **TryCloudflare URL Extraction**: Ignored reserved subdomains (`api.trycloudflare.com`, `www.trycloudflare.com`, `argotunnel.trycloudflare.com`) and waited for `Registered tunnel connection` before probing public endpoints.
+- **Cloudflare Named Tunnel Error Detection**: Terminated hung `cloudflared` processes and raised `RuntimeSetupError` when no tunnel connection registers within 30 seconds instead of reporting false `ONLINE`.
+- **Tunnel Watchdog Zombie Detection**: Tracked `Popen` handles via `proc.poll()` and inspected `/proc/<pid>/stat` state to reliably detect crashed child processes, guarded state updates with a lock, and preserved `local_port` in `active_service.json`.
+- **Google Drive FUSE Log Lag**: Wrote live `cloudflared` logs to local NVMe (`/content/runtime_logs/`) and mirrored snapshots to Drive after startup.
+- **Strict Public URL Health Checks**: Restricted valid probe responses to `(200, 204, 301, 302, 401)` so Cloudflare `403`/`404` error pages are no longer falsely marked as verified (applied in both Cell 2 and Cell 3).
+- **Cloudflare Stability & Cleanup**: Switched `cloudflared` to `--protocol http2` for Colab reliability, terminated orphan processes on TryCloudflare timeout, and installed the `cloudflared` binary atomically with version verification.
+- **API Gateway Headers & Metrics Security**: Stripped `Accept-Encoding` and `Origin` before forwarding to localhost Ollama (preserving token counting and avoiding CORS `403`), expanded `/metrics` proxy header checks (`CF-Connecting-IP`, `CF-Ray`, `Forwarded`, `X-Real-IP`), and added `X-Accel-Buffering: no` for SSE streams.
+- **Ngrok Domain Normalization**: Sanitized `NGROK_STATIC_DOMAIN` inputs containing `https://` or trailing paths and skipped redundant retries when `host_header` was not used.
+
 ## [2.1.0] - 2026-12-08
 
 ### Added
