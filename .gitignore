@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+.ipynb_checkpoints/
+.env
+security_keys.json
+gateway_api_keys.json
+admin_credentials.json
+.DS_Store
+Thumbs.db

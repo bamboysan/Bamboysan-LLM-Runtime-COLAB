@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Automated validation and unit test suite for Bamboysan_LLM_Runtime_COLAB.ipynb."""
+
+import ast
+import collections
+import datetime
+import hashlib
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NOTEBOOK_PATH = ROOT / "Bamboysan_LLM_Runtime_COLAB.ipynb"
+
+
+def exec_before_marker(src, marker):
+    assert marker in src, f"Expected execution marker not found: {marker!r}"
+    ns = {}
+    exec(compile(src.split(marker)[0], "<cell>", "exec"), ns)
+    return ns
+
+
+def validate_colab_params(src, label):
+    param_lines = [ln for ln in src.splitlines() if "#@param" in ln]
+    assert param_lines, f"{label}: no #@param lines found"
+    for ln in param_lines:
+        code_part, param_part = ln.split("#@param", 1)
+        assert "=" in code_part, f"{label}: malformed #@param assignment: {ln}"
+        spec = param_part.strip()
+        assert spec.startswith(("{", "[")), f"{label}: invalid #@param spec: {ln}"
+    print(f"[PASS] {label}: {len(param_lines)} Colab #@param fields valid")
+
+
+def main():
+    assert NOTEBOOK_PATH.exists(), f"Notebook not found: {NOTEBOOK_PATH}"
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    cells = nb.get("cells", [])
+    assert [c["cell_type"] for c in cells] == ["markdown", "code", "code", "code"], (
+        f"Unexpected cell layout: {[c['cell_type'] for c in cells]}"
+    )
+
+    c0 = "".join(cells[0]["source"])
+    c1 = "".join(cells[1]["source"])
+    c2 = "".join(cells[2]["source"])
+    c3 = "".join(cells[3]["source"])
+    full_text = "\n".join((c0, c1, c2, c3))
+
+    # 1. Pure ASCII / icon-free check across notebook and docs
+    non_ascii = [(i, ch, hex(ord(ch))) for i, ch in enumerate(full_text) if ord(ch) > 127]
+    assert not non_ascii, f"Non-ASCII characters detected in notebook: {non_ascii[:10]}"
+    assert "<svg" not in full_text.lower(), "Inline SVG detected in notebook"
+    print("[PASS] Strict icon-free / pure ASCII check passed")
+
+    # 2. Forbidden legacy / secret checks
+    for forbidden in (
+        "sillytavern", "danbooru", "wd-eva02", "PRESET_CATALOG",
+        "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
+        "qwen3:8b", "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)"
+    ):
+        assert forbidden.lower() not in full_text.lower(), f"Forbidden token found: {forbidden}"
+    assert "Bamboysan LLM Runtime COLAB" in full_text
+    print("[PASS] Branding and forbidden-remnant checks passed")
+
+    # 3. Clean metadata & outputs check
+    for idx, cell in enumerate(cells[1:], 1):
+        assert cell.get("outputs") == [], f"Cell {idx} should not contain committed outputs"
+        assert cell.get("execution_count") is None, f"Cell {idx} execution_count should be null"
+        assert "executionInfo" not in cell.get("metadata", {}), f"Cell {idx} contains personal executionInfo"
+    print("[PASS] Notebook outputs and metadata are clean")
+
+    # 4. Syntax check on Cell 1, Cell 2, Cell 3, and embedded GATEWAY_CODE
+    ast.parse(c1)
+    ast.parse(c2)
+    ast.parse(c3)
+    ns1 = exec_before_marker(c1, "\ntry:\n    main()")
+    ns2 = exec_before_marker(c2, "\ntry:\n    run_service_launcher()")
+    ns3 = exec_before_marker(c3, "\nrun_telemetry()")
+    ast.parse(ns2["GATEWAY_CODE"])
+    print("[PASS] Python AST syntax valid for Cell 1, Cell 2, Cell 3, and GATEWAY_CODE")
+
+    # 5. Colab #@param syntax checks
+    validate_colab_params(c1, "Cell 1")
+    validate_colab_params(c2, "Cell 2")
+    validate_colab_params(c3, "Cell 3")
+
+    # 6. Cell 1 unit tests
+    assert ns1["resolve_fixed_context"]() is None
+    assert "repeat_last_n" in ns1["MANAGED_PARAM_KEYS"]
+    assert "num_predict" in ns1["MANAGED_PARAM_KEYS"]
+    bp = ns1["get_base_params"]()
+    assert bp["repeat_last_n"] == 64 and bp["num_predict"] == -1
+
+    ns1["MAX_OUTPUT_TOKENS"] = "0"
+    try:
+        ns1["get_base_params"]()
+        raise AssertionError("Expected RuntimeSetupError for MAX_OUTPUT_TOKENS=0")
+    except ns1["RuntimeSetupError"]:
+        pass
+    ns1["MAX_OUTPUT_TOKENS"] = "-1"
+
+    mf_lines = [
+        "FROM /blobs/sha256-abc",
+        'SYSTEM """',
+        "Old multiline",
+        'system prompt"""',
+        "PARAMETER temperature 0.2",
+        'SYSTEM "single line old"'
+    ]
+    assert ns1["strip_system_directives"](mf_lines) == [
+        "FROM /blobs/sha256-abc",
+        "PARAMETER temperature 0.2"
+    ]
+    formatted = ns1["format_system_directive"]('Hello """world"""')
+    assert 'SYSTEM """' in formatted and '\\"\\"\\"' in formatted
+
+    show_mm = {
+        "model_info": {
+            "general.architecture": "gemma3",
+            "clip.vision.context_length": 2048,
+            "gemma3.context_length": 131072,
+            "gemma3.block_count": 48,
+            "gemma3.attention.head_count_kv": 8,
+            "gemma3.attention.key_length": 128,
+        }
+    }
+    assert ns1["native_context_from_show"](show_mm) == 131072
+    assert ns1["resolve_num_ctx"](131072, None) == 131072
+    assert ns1["resolve_num_ctx"](32768, 65536) == 32768
+
+    fit_ok = ns1["analyze_vram_fit"](8 * 1024**3, show_mm, 16384, 131072, 40 * 1024**3, "f16", 1)
+    assert fit_ok["status"] == "FIT" and fit_ok["badge"] == ("GPU FIT", "ok")
+    fit_over = ns1["analyze_vram_fit"](28 * 1024**3, show_mm, 131072, 131072, 40 * 1024**3, "f16", 1)
+    assert fit_over["status"] == "OVER_VRAM" and "q8_0" in fit_over["recommendation"]
+
+    for raw, expected in [
+        ("model:tag", {"type": "ollama", "tag": "model:tag"}),
+        ("ollama pull llama3.1:8b", {"type": "ollama", "tag": "llama3.1:8b"}),
+        ("hf.co/bartowski/Test-GGUF", {"type": "hf_repo", "repo_id": "bartowski/Test-GGUF", "quant": None}),
+        ("hf.co/bartowski/Test-GGUF:Q8_0", {"type": "hf_repo", "repo_id": "bartowski/Test-GGUF", "quant": "Q8_0"}),
+        ("https://huggingface.co/unsloth/Test-GGUF/tree/main/UD-Q4_K_XL", {"type": "hf_repo", "repo_id": "unsloth/Test-GGUF", "quant": "UD-Q4_K_XL"}),
+        ("https://huggingface.co/u/r/blob/main/m-Q6_K.gguf?download=true", {"type": "hf_file", "repo_id": "u/r", "revision": "main", "file": "m-Q6_K.gguf"}),
+    ]:
+        assert ns1["parse_model_input"](raw) == expected, f"parse_model_input failed for {raw}"
+    print("[PASS] Cell 1 unit tests passed")
+
+    # 7. Cell 2 & GATEWAY_CODE unit tests
+    assert ns2["normalize_custom_url"]("api.domain.com/") == "https://api.domain.com"
+    snippets = ns2["build_client_snippets"]("https://api.domain.com", "sk-test123", "my-model:latest")
+    assert len(snippets) == 3 and "OpenAI(" in snippets[1][1]
+
+    gw_tree = ast.parse(ns2["GATEWAY_CODE"])
+    pure_funcs = {"mask_key", "record_metric", "check_rate_limit", "extract_tokens_from_tail"}
+    gw_ns = {
+        "hashlib": hashlib,
+        "json": json,
+        "time": time,
+        "datetime": datetime.datetime,
+        "deque": collections.deque,
+        "RATE_LIMIT_RPM": 2,
+        "RATE_WINDOWS": {},
+        "METRICS": {},
+        "METRICS_DIRTY": False,
+    }
+    for node in gw_tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in pure_funcs:
+            exec(compile(ast.Module(body=[node], type_ignores=[]), "<gw>", "exec"), gw_ns)
+
+    masked = gw_ns["mask_key"]("sk-1234567890abcdef")
+    assert masked.startswith("sk-123...cdef#") and "1234567890" not in masked
+    assert gw_ns["check_rate_limit"]("k1")[0] is True
+    assert gw_ns["check_rate_limit"]("k1")[0] is True
+    assert gw_ns["check_rate_limit"]("k1")[0] is False
+
+    sse_tail = b'data: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":19}}\n\ndata: [DONE]\n'
+    assert gw_ns["extract_tokens_from_tail"](sse_tail) == (42, 19)
+    ndjson_tail = b'{"done":true,"prompt_eval_count":100,"eval_count":55}\n'
+    assert gw_ns["extract_tokens_from_tail"](ndjson_tail) == (100, 55)
+    gw_ns["record_metric"](masked, 200, 1.25, "test-model", 100, 55)
+    assert gw_ns["METRICS"][masked]["requests"] == 1 and gw_ns["METRICS"][masked]["completion_tokens"] == 55
+    print("[PASS] Cell 2 & GATEWAY_CODE unit tests passed")
+
+    # 8. Cell 3 unit tests
+    assert ns3["fmt_bytes"](1024 ** 3) == "1.00 GB"
+    assert ns3["fmt_int"](1234567) == "1,234,567"
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "sample.log"
+        p.write_text("\n".join(f"line {i}" for i in range(50)), encoding="utf-8")
+        assert len(ns3["read_tail"](p, 10).splitlines()) == 10
+    print("[PASS] Cell 3 unit tests passed")
+
+    print("\nALL VALIDATIONS PASSED.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except AssertionError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        sys.exit(1)
