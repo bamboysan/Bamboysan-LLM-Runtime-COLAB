@@ -5,10 +5,12 @@ import ast
 import collections
 import datetime
 import hashlib
+import io
 import json
 import sys
 import tempfile
 import time
+from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,15 +55,17 @@ def main():
     assert "<svg" not in full_text.lower(), "Inline SVG detected in notebook"
     print("[PASS] Strict icon-free / pure ASCII check passed")
 
-    # 2. Forbidden legacy / secret checks
+    # 2. Forbidden legacy / version / blue-UI / secret checks
     for forbidden in (
         "sillytavern", "danbooru", "wd-eva02", "PRESET_CATALOG",
         "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
-        "qwen3:8b", "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)"
+        "qwen3:8b", "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)",
+        "v2.1", "v2.0", "APP_VERSION", "APP_BRAND", "/2.1",
+        "render_panel", "display(HTML", "<style>", "import html"
     ):
         assert forbidden.lower() not in full_text.lower(), f"Forbidden token found: {forbidden}"
     assert "Bamboysan LLM Runtime COLAB" in full_text
-    print("[PASS] Branding and forbidden-remnant checks passed")
+    print("[PASS] Branding, no-version, no-HTML-UI, and forbidden-remnant checks passed")
 
     # 3. Clean metadata & outputs check
     for idx, cell in enumerate(cells[1:], 1):
@@ -85,12 +89,39 @@ def main():
     validate_colab_params(c2, "Cell 2")
     validate_colab_params(c3, "Cell 3")
 
-    # 6. Cell 1 unit tests
+    # 6. Cell 1 unit tests (including Coding Agent / Chat Bot / Custom presets)
     assert ns1["resolve_fixed_context"]() is None
     assert "repeat_last_n" in ns1["MANAGED_PARAM_KEYS"]
     assert "num_predict" in ns1["MANAGED_PARAM_KEYS"]
-    bp = ns1["get_base_params"]()
-    assert bp["repeat_last_n"] == 64 and bp["num_predict"] == -1
+    assert ns1["parse_int"]("64.0", "REPEAT_LAST_N") == 64
+    assert ns1["parse_int"]("16,384", "DEFAULT_CONTEXT_LENGTH") == 16384
+
+    bp, preset = ns1["get_base_params"]()
+    assert preset == "Coding Agent"
+    assert bp["temperature"] == 0.15 and bp["top_p"] == 0.85 and bp["top_k"] == 30
+    assert bp["min_p"] == 0.05 and bp["repeat_penalty"] == 1.05 and bp["repeat_last_n"] == 64 and bp["num_predict"] == -1
+
+    ns1["PARAMETER_PRESET"] = "Chat Bot"
+    bp_chat, preset_chat = ns1["get_base_params"]()
+    assert preset_chat == "Chat Bot"
+    assert bp_chat["temperature"] == 0.7 and bp_chat["top_p"] == 0.9 and bp_chat["top_k"] == 40
+    assert bp_chat["min_p"] == 0.05 and bp_chat["repeat_penalty"] == 1.12 and bp_chat["repeat_last_n"] == 256
+
+    ns1["PARAMETER_PRESET"] = "Custom (Manual)"
+    ns1["TEMPERATURE"] = 0.42
+    ns1["REPEAT_LAST_N"] = "128"
+    bp_custom, preset_custom = ns1["get_base_params"]()
+    assert preset_custom == "Custom (Manual)"
+    assert bp_custom["temperature"] == 0.42 and bp_custom["repeat_last_n"] == 128
+
+    ns1["REPEAT_LAST_N"] = "-5"
+    try:
+        ns1["get_base_params"]()
+        raise AssertionError("Expected RuntimeSetupError for REPEAT_LAST_N=-5")
+    except ns1["RuntimeSetupError"]:
+        pass
+    ns1["REPEAT_LAST_N"] = "64"
+    ns1["PARAMETER_PRESET"] = "Coding Agent"
 
     ns1["MAX_OUTPUT_TOKENS"] = "0"
     try:
@@ -98,7 +129,14 @@ def main():
         raise AssertionError("Expected RuntimeSetupError for MAX_OUTPUT_TOKENS=0")
     except ns1["RuntimeSetupError"]:
         pass
+    ns1["MAX_OUTPUT_TOKENS"] = "4096"
+    assert ns1["get_base_params"]()[0]["num_predict"] == 4096
     ns1["MAX_OUTPUT_TOKENS"] = "-1"
+
+    buf1 = io.StringIO()
+    with redirect_stdout(buf1):
+        ns1["render_report"]("Test", "Subtitle", [("Section", [("Status", ("ONLINE", "ok"))])], ["Note 1"])
+    assert "BAMBOYSAN LLM RUNTIME COLAB" in buf1.getvalue() and "<div" not in buf1.getvalue()
 
     mf_lines = [
         "FROM /blobs/sha256-abc",
@@ -161,8 +199,18 @@ def main():
     assert ns2["proc_alive"](type("P", (), {"poll": lambda self: None})(), 999999) is True
     assert ns2["proc_alive"](type("P", (), {"poll": lambda self: 1})(), 999999) is False
     assert "--protocol" in c2 and "http2" in c2
+    assert "stop_evt.is_set()" in c2
+    assert 'active_service.json").unlink(missing_ok=True)' in c2
     assert '"accept-encoding"' in ns2["GATEWAY_CODE"] and '"origin"' in ns2["GATEWAY_CODE"]
     assert "CF-Connecting-IP" in ns2["GATEWAY_CODE"] and "X-Accel-Buffering" in ns2["GATEWAY_CODE"]
+    with tempfile.TemporaryDirectory() as td:
+        target_json = Path(td) / "sub" / "state.json"
+        ns2["write_json_atomic"](target_json, {"ok": True})
+        assert json.loads(target_json.read_text(encoding="utf-8")) == {"ok": True}
+    buf2 = io.StringIO()
+    with redirect_stdout(buf2):
+        ns2["render_report"]("URL Tunnel", "Online", [("Public Endpoints", [("TryCloudflare", {"text": "https://a.trycloudflare.com", "badge": ("VERIFIED", "ok")})])])
+    assert "https://a.trycloudflare.com" in buf2.getvalue() and "<div" not in buf2.getvalue()
     snippets = ns2["build_client_snippets"]("https://api.domain.com", "sk-test123", "my-model:latest")
     assert len(snippets) == 3 and "OpenAI(" in snippets[1][1]
 
@@ -200,6 +248,12 @@ def main():
     # 8. Cell 3 unit tests
     assert ns3["fmt_bytes"](1024 ** 3) == "1.00 GB"
     assert ns3["fmt_int"](1234567) == "1,234,567"
+    assert ns3["_fmt_gpu_metric"]("[N/A]", " W") == "-"
+    assert ns3["_fmt_gpu_metric"]("45", " C") == "45 C"
+    buf3 = io.StringIO()
+    with redirect_stdout(buf3):
+        ns3["render_report"]("Telemetry", "Snapshot", [("Service Health", [("Ollama", ("ONLINE", "ok"))])])
+    assert "[ONLINE]" in buf3.getvalue() and "<div" not in buf3.getvalue()
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "sample.log"
         p.write_text("\n".join(f"line {i}" for i in range(50)), encoding="utf-8")

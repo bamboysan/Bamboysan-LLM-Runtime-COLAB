@@ -18,7 +18,7 @@ Google Colab GPU Runtime
 |     |-- Anti-Disconnect Keep-Alive (Browser + Background Monitor)
 |     |-- Optimized Ollama Server (Flash Attention, KV Cache, Native/Fixed Context)
 |     |-- Universal Model Downloader (Ollama Registry, Hugging Face, Direct/Local GGUF)
-|     |-- Modelfile Injection (GPU Offload, Batch, Max Output, Sampling, repeat_last_n, System Prompt)
+|     |-- Modelfile Injection (Coding Agent / Chat Bot / Custom Presets, GPU Offload, Batch, Max Output, repeat_last_n, System Prompt)
 |     |-- Automatic VRAM Fit Analysis & Active Model VRAM Preload
 |
 |-- Cell 2: Service Gateway (Runs One Exclusive Service at a Time)
@@ -48,12 +48,12 @@ Google Colab GPU Runtime
 
 - **Flexible Model Ingestion**: Download from Ollama registry tags (`model:tag`, `user/model:tag`), `ollama pull`/`ollama run` commands, `ollama.com` URLs, Hugging Face repositories (`hf.co/user/repo`, `hf.co/user/repo:Q8_0`, full URLs including sharded subfolders), direct `.gguf` URLs (`/blob/` or `/resolve/`), external `.gguf` links, or local/Drive `.gguf` files. Quantization automatically matches the model or file you provide.
 - **Native Model Context Support (`Default`)**: Uses each model's true native context length extracted from GGUF metadata (prioritizing primary text architecture on multimodal models) without artificial server-side caps. Fixed context caps remain available and are automatically clamped to each model's native maximum.
-- **Full Inference Control**: Tune `num_gpu`, `num_batch`, `num_predict` (`MAX_OUTPUT_TOKENS`), `temperature`, `top_p`, `top_k`, `min_p`, `repeat_penalty`, `repeat_last_n`, and optional `SYSTEM_PROMPT`, applied cleanly to Modelfiles without duplicating weights on disk.
+- **Inference Parameter Presets & Full Control**: Choose built-in sampling presets for **`Coding Agent`** (`temperature=0.15`, `top_p=0.85`, `top_k=30`, `min_p=0.05`, `repeat_penalty=1.05`, `repeat_last_n=64`), **`Chat Bot`** (`temperature=0.7`, `top_p=0.9`, `top_k=40`, `min_p=0.05`, `repeat_penalty=1.12`, `repeat_last_n=256`), or **`Custom (Manual)`**, combined with `num_gpu`, `num_batch`, `num_predict` (`MAX_OUTPUT_TOKENS`), and optional `SYSTEM_PROMPT`, applied cleanly to Modelfiles without duplicating weights on disk.
 - **VRAM Fit Analysis & Preloading**: Computes architecture-accurate KV cache memory requirements against your Colab GPU (T4, L4, A100, H100), flags offload risk with concrete tuning recommendations, and preloads the active model into VRAM to eliminate cold-start latency.
 - **Commercial-Grade API Gateway**: Protects Ollama behind constant-time `hmac.compare_digest` API key verification (`Authorization: Bearer` or `X-API-Key`), sliding-window per-key rate limiting (`HTTP 429` with `Retry-After` and `X-RateLimit-*` headers), zero-buffer SSE/NDJSON streaming, rotating access logs, and per-key token/latency metrics.
 - **Permanent Custom Domains & Auto-Reconnect**: Supports free ephemeral TryCloudflare URLs, permanent custom domains via Cloudflare Zero Trust Named Tunnels (`CF_TUNNEL_TOKEN` passed via environment variable, never CLI args), and Ngrok (including static domains), protected by an automated 45-second reconnect watchdog.
 - **Production LibreChat Hosting**: Automatically builds and caches the latest stable LibreChat release in Drive, manages admin credentials safely, closes public registration once initialized, rotates 2-generation MongoDB backups with archive integrity checks, and exports conversations incrementally to Markdown and JSON.
-- **Clean Output Interface**: Icon-free dark enterprise status panels with one-click Copy buttons for URLs, API keys, credentials, cURL commands, OpenAI Python SDK snippets, and IDE JSON configs.
+- **Clean Native Colab Output**: Icon-free, structured plain-text reports that adapt automatically to Colab Light and Dark themes (no custom blue HTML/CSS panels), displaying clickable HTTPS endpoints, API keys, credentials, cURL commands, OpenAI Python SDK snippets, and IDE JSON configs.
 
 ---
 
@@ -73,9 +73,9 @@ Google Colab GPU Runtime
 | `NGROK_AUTH_TOKEN` | Ngrok tunnels | Read automatically when `NGROK_AUTH_TOKEN` is blank |
 
 4. **Run Cell 1 (Ollama Engine & Model Manager)**
-   Enter one or more model identifiers in `DOWNLOAD_MODELS` (comma-separated), adjust server and sampling parameters if needed, and run Cell 1.
+   Select a parameter preset (`Coding Agent`, `Chat Bot`, or `Custom (Manual)`), enter one or more model identifiers in `DOWNLOAD_MODELS` (comma-separated), and run Cell 1.
 5. **Run Cell 2 (Service Gateway)**
-   Choose either `URL Tunnel` or `LibreChat Web UI`, select your tunnel provider, and run Cell 2. Copy the generated endpoint, API key, or credentials from the status panel.
+   Choose either `URL Tunnel` or `LibreChat Web UI`, select your tunnel provider, and run Cell 2. Copy the generated endpoint, API key, or credentials directly from the structured plain-text summary.
 6. **Run Cell 3 (Optional Telemetry & Benchmark)**
    Run Cell 3 anytime to measure real-world `TTFT`, `prompt tok/s`, and `eval tok/s`, inspect GPU vs CPU layer split, view API key usage statistics, or export a diagnostics report.
 
@@ -104,7 +104,7 @@ AI_LLM_Workspace/
 - [API Gateway Usage & Integration](docs/API_USAGE.md) -- Authentication headers, rate limits, metrics endpoint, SDK examples, and IDE configuration.
 - [LibreChat Operations Guide](docs/LIBRECHAT_GUIDE.md) -- Admin management, 2-generation backup recovery, upgrades, and Markdown/JSON exports.
 - [Security Policy](SECURITY.md) -- Credential handling, secret hygiene, and key rotation.
-- [Changelog](CHANGELOG.md) -- Release history and version notes.
+- [Changelog](CHANGELOG.md) -- Update history and notable changes.
 
 ---
 
@@ -115,7 +115,7 @@ Every commit is validated automatically via GitHub Actions (`.github/workflows/v
 - Notebook JSON schema integrity and Colab `#@param` form syntax across all cells
 - Python AST compilation for Cell 1, Cell 2, Cell 3, and the embedded `GATEWAY_CODE` server
 - Strict icon-free pure ASCII compliance
-- Unit tests covering context resolution, VRAM fit analysis, `SYSTEM` Modelfile rewriting, multi-source model parsing, sliding-window rate limiting, SSE/NDJSON token extraction, API key masking, and telemetry helpers
+- Unit tests covering parameter presets (`Coding Agent`, `Chat Bot`, `Custom`), context resolution, VRAM fit analysis, `SYSTEM` Modelfile rewriting, multi-source model parsing, atomic state persistence, sliding-window rate limiting, SSE/NDJSON token extraction, API key masking, and telemetry helpers
 
 Run locally:
 
