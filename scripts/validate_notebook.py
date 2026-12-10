@@ -61,7 +61,8 @@ def main():
         "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
         "qwen3:8b", "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)",
         "v2.1", "v2.0", "APP_VERSION", "APP_BRAND", "/2.1",
-        "render_panel", "display(HTML", "<style>", "import html"
+        "render_panel", "display(HTML", "<style>", "import html",
+        "raise SystemExit"
     ):
         assert forbidden.lower() not in full_text.lower(), f"Forbidden token found: {forbidden}"
     assert "Bamboysan LLM Runtime COLAB" in full_text
@@ -194,6 +195,11 @@ def main():
     )
     assert ns2["extract_trycloudflare_url"](fake_cf_log) == "https://alpha-beta-gamma.trycloudflare.com"
     assert ns2["extract_trycloudflare_url"]('Post "https://api.trycloudflare.com/tunnel"') is None
+    assert ns2["extract_localhost_run_url"]('{"event":"tcpip-forward","address":"abc12345.lhr.life"}\n') == "https://abc12345.lhr.life"
+    assert ns2["extract_localhost_run_url"]('admin https://admin.localhost.run\ntunneled: https://xyz987.lhr.rocks\n') == "https://xyz987.lhr.rocks"
+    assert ns2["extract_localhost_run_url"]('{"address":"admin.localhost.run"}\n{"address":"127.0.0.1"}\n') is None
+    assert "nokey@localhost.run" in c2 and "cleanup_failed_launch" in c2
+    assert "X-Forwarded-Proto" in ns2["GATEWAY_CODE"]
     assert 404 not in ns2["VALID_HEALTH_CODES"] and 403 not in ns2["VALID_HEALTH_CODES"]
     assert 200 in ns2["VALID_HEALTH_CODES"] and 401 in ns2["VALID_HEALTH_CODES"]
     assert ns2["proc_alive"](type("P", (), {"poll": lambda self: None})(), 999999) is True

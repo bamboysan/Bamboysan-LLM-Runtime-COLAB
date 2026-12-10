@@ -25,7 +25,7 @@ Google Colab GPU Runtime
 |     |-- Option A: URL Tunnel
 |     |     |-- Local API Gateway (Port 11435): Constant-Time API Key Auth,
 |     |     |   Sliding-Window Rate Limiting (RPM), Zero-Buffer Streaming, Per-Key Usage Metrics
-|     |     |-- Public Tunnel: TryCloudflare / Cloudflare Named Tunnel / Ngrok
+|     |     |-- Public Tunnel: TryCloudflare (Auto-Fallback localhost.run) / localhost.run / Cloudflare Named Tunnel / Ngrok
 |     |     |-- Background Tunnel Watchdog (45s Auto-Reconnect)
 |     |
 |     |-- Option B: LibreChat Web UI
@@ -51,7 +51,7 @@ Google Colab GPU Runtime
 - **Inference Parameter Presets & Full Control**: Choose built-in sampling presets for **`Coding Agent`** (`temperature=0.15`, `top_p=0.85`, `top_k=30`, `min_p=0.05`, `repeat_penalty=1.05`, `repeat_last_n=64`), **`Chat Bot`** (`temperature=0.7`, `top_p=0.9`, `top_k=40`, `min_p=0.05`, `repeat_penalty=1.12`, `repeat_last_n=256`), or **`Custom (Manual)`**, combined with `num_gpu`, `num_batch`, `num_predict` (`MAX_OUTPUT_TOKENS`), and optional `SYSTEM_PROMPT`, applied cleanly to Modelfiles without duplicating weights on disk.
 - **VRAM Fit Analysis & Preloading**: Computes architecture-accurate KV cache memory requirements against your Colab GPU (T4, L4, A100, H100), flags offload risk with concrete tuning recommendations, and preloads the active model into VRAM to eliminate cold-start latency.
 - **Commercial-Grade API Gateway**: Protects Ollama behind constant-time `hmac.compare_digest` API key verification (`Authorization: Bearer` or `X-API-Key`), sliding-window per-key rate limiting (`HTTP 429` with `Retry-After` and `X-RateLimit-*` headers), zero-buffer SSE/NDJSON streaming, rotating access logs, and per-key token/latency metrics.
-- **Permanent Custom Domains & Auto-Reconnect**: Supports free ephemeral TryCloudflare URLs, permanent custom domains via Cloudflare Zero Trust Named Tunnels (`CF_TUNNEL_TOKEN` passed via environment variable, never CLI args), and Ngrok (including static domains), protected by an automated 45-second reconnect watchdog.
+- **Resilient Public Tunnels & Permanent Custom Domains**: Supports free ephemeral TryCloudflare URLs (with automatic HTTP 429 retry and seamless `localhost.run` SSH fallback when shared Colab IPs are rate-limited), direct `localhost.run` SSH tunnels, permanent custom domains via Cloudflare Zero Trust Named Tunnels (`CF_TUNNEL_TOKEN` passed via environment variable, never CLI args), and Ngrok (including static domains), protected by an automated 45-second reconnect watchdog.
 - **Production LibreChat Hosting**: Automatically builds and caches the latest stable LibreChat release in Drive, manages admin credentials safely, closes public registration once initialized, rotates 2-generation MongoDB backups with archive integrity checks, and exports conversations incrementally to Markdown and JSON.
 - **Clean Native Colab Output**: Icon-free, structured plain-text reports that adapt automatically to Colab Light and Dark themes (no custom blue HTML/CSS panels), displaying clickable HTTPS endpoints, API keys, credentials, cURL commands, OpenAI Python SDK snippets, and IDE JSON configs.
 

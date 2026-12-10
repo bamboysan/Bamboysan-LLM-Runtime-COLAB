@@ -2,6 +2,17 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-10 -- TryCloudflare 429 Auto-Fallback & Python 3.13 Colab Fix
+
+### Added
+- **TryCloudflare HTTP 429 Retry & Automatic `localhost.run` SSH Fallback**: When `trycloudflare.com` rate-limits a shared Google Colab IP (`status 429: [10000] Tunnelstore request failed`), Cell 2 retries once with backoff and then automatically falls back to a free zero-token `localhost.run` SSH tunnel (`--output json`, `.lhr.life` HTTPS URL).
+- **Direct `localhost.run` Option & Watchdog Support**: Added `localhost.run (Free, SSH No Token)` as a first-class option in `TUNNEL_METHOD`, with full Watchdog auto-reconnect, process cleanup, and Cell 3 log viewer support (`localhost_run_*.log`).
+
+### Fixed
+- **Python 3.13 IPython `ultratb.py` Crash on Error Exit**: Removed `raise SystemExit(1)` inside `except RuntimeSetupError` handlers in Cells 1 and 2 so handled configuration/tunnel errors render their structured report cleanly without triggering IPython's Python 3.13 `AttributeError`/`TypeError` internal traceback.
+- **Orphaned Service Cleanup on Tunnel Failure**: Added `cleanup_failed_launch` in Cell 2 so a failed tunnel startup cleanly shuts down any newly launched API Gateway or LibreChat/MongoDB process instead of leaving untracked processes running.
+- **Gateway Proxy Headers**: Added `X-Forwarded-Proto` and `X-Forwarded-Host` to `PROXY_HEADERS` in `GATEWAY_CODE` for defense-in-depth behind SSH reverse proxies.
+
 ## 2026-12-10 -- Parameter Presets, Native Colab Output & Stability Audit
 
 ### Added
