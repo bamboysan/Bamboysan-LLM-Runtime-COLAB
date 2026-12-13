@@ -9,6 +9,13 @@ All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this fi
 - **Optional On-the-Fly Quantization Suffix**: Safetensors repos import native weights by default (preserving no forced quantization dropdown), while explicitly appending a supported suffix (e.g. `hf.co/org/model:Q4_K_M` or `:Q8_0`) passes `--quantize` to `ollama create`.
 - **LoRA Adapter & Pre-Quantized Safetensors Diagnostics**: Detects standalone LoRA adapter repos (`adapter_config.json` without `config.json`) and warns when `quantization_config` (AWQ/GPTQ/etc.) is declared in `config.json`.
 
+### Fixed
+- **Dual Disk-Space Checks (`STORE_MODELS_IN_DRIVE = True`)**: Cell 1 now checks both the temporary local NVMe cache (`/content/temp_gguf_cache`) and destination storage before downloading GGUF or Safetensors repositories.
+- **Safetensors Pattern Escaping & Branch Revisions**: Escaped `fnmatch` metacharacters (`glob.escape`) in `snapshot_download(..., allow_patterns=...)` and preserved non-`main` Hugging Face `/tree/<branch>` revisions.
+- **Strict `localhost.run` Address Parsing**: Rejected JSON `status: fail/error` payloads and non-domain values (such as `0.0.0.0` or bare port strings) in `extract_localhost_run_url`.
+- **Corrupted State & Key File Resilience**: Guarded `STATE_FILE` and `librechat_data/security_keys.json` JSON loading in Cell 2 against malformed files, switched `stop_process` port polling to `port_listening()`, closed `MongoClient` cleanly on ping failure, and removed `.tmp` files if Google Drive backup/cache copies fail.
+- **Benchmark Stream Error Handling**: Cell 3 `run_benchmark` now detects Ollama NDJSON `error` events and incomplete streams instead of reporting `0.0 tok/s` as a successful run.
+
 ## 2026-12-10 -- TryCloudflare 429 Auto-Fallback & Python 3.13 Colab Fix
 
 ### Added

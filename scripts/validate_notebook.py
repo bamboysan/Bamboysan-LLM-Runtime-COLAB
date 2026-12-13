@@ -181,6 +181,7 @@ def main():
         ("https://huggingface.co/unsloth/Test-GGUF/tree/main/UD-Q4_K_XL", {"type": "hf_repo", "repo_id": "unsloth/Test-GGUF", "quant": "UD-Q4_K_XL"}),
         ("https://huggingface.co/u/r/blob/main/m-Q6_K.gguf?download=true", {"type": "hf_file", "repo_id": "u/r", "revision": "main", "file": "m-Q6_K.gguf"}),
         ("https://huggingface.co/Qwen/Test-7B/blob/main/model.safetensors", {"type": "hf_safetensors", "repo_id": "Qwen/Test-7B", "revision": "main", "quant": None}),
+        ("https://huggingface.co/Qwen/Test-7B/tree/fp16", {"type": "hf_repo", "repo_id": "Qwen/Test-7B", "quant": None, "revision": "fp16"}),
     ]:
         assert ns1["parse_model_input"](raw) == expected, f"parse_model_input failed for {raw}"
 
@@ -220,7 +221,17 @@ def main():
     assert ns2["extract_trycloudflare_url"]('Post "https://api.trycloudflare.com/tunnel"') is None
     assert ns2["extract_localhost_run_url"]('{"event":"tcpip-forward","address":"abc12345.lhr.life"}\n') == "https://abc12345.lhr.life"
     assert ns2["extract_localhost_run_url"]('admin https://admin.localhost.run\ntunneled: https://xyz987.lhr.rocks\n') == "https://xyz987.lhr.rocks"
-    assert ns2["extract_localhost_run_url"]('{"address":"admin.localhost.run"}\n{"address":"127.0.0.1"}\n') is None
+    assert ns2["extract_localhost_run_url"]('{"address":"admin.localhost.run"}\n{"address":"127.0.0.1"}\n{"address":"0.0.0.0"}\n{"address":"80"}\n{"status":"fail","address":"bad.lhr.life"}\n') is None
+    assert "port_listening(LIBRECHAT_PORT)" in c2 and "wait_for_local_port(LIBRECHAT_PORT, timeout=1)" not in c2
+    with tempfile.TemporaryDirectory() as td:
+        bad_state = Path(td) / "corrupt_state.json"
+        bad_state.write_text("{corrupt", encoding="utf-8")
+        old_sf = ns2["STATE_FILE"]
+        ns2["STATE_FILE"] = bad_state
+        try:
+            assert "drive_workspace" in ns2["load_workspace_state"]()
+        finally:
+            ns2["STATE_FILE"] = old_sf
     assert "nokey@localhost.run" in c2 and "cleanup_failed_launch" in c2
     assert "X-Forwarded-Proto" in ns2["GATEWAY_CODE"]
     assert 404 not in ns2["VALID_HEALTH_CODES"] and 403 not in ns2["VALID_HEALTH_CODES"]
@@ -279,6 +290,7 @@ def main():
     assert ns3["fmt_int"](1234567) == "1,234,567"
     assert ns3["_fmt_gpu_metric"]("[N/A]", " W") == "-"
     assert ns3["_fmt_gpu_metric"]("45", " C") == "45 C"
+    assert 'ev.get("error")' in c3 and "if not final_event:" in c3
     buf3 = io.StringIO()
     with redirect_stdout(buf3):
         ns3["render_report"]("Telemetry", "Snapshot", [("Service Health", [("Ollama", ("ONLINE", "ok"))])])
