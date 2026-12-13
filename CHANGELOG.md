@@ -2,6 +2,13 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-13 -- Sharded Multi-File GGUF Auto-Merge & LoRA Filter
+
+### Added
+- **Automatic Sharded Multi-File GGUF Download & Merge**: When a Hugging Face repository (or local path) contains split GGUF shards (`*-00001-of-0000N.gguf` .. `*-0000N-of-0000N.gguf`), Cell 1 automatically discovers all shard parts, verifies total NVMe disk space, downloads all shards via `snapshot_download`, downloads the prebuilt CPU `llama-gguf-split` binary from `ggml-org/llama.cpp` releases, merges shards into a single GGUF (`--merge`), immediately deletes raw shard files to keep peak disk usage near 2x, and imports the merged model into Ollama.
+- **Auxiliary GGUF Trap Filtering (`NON_BASE_GGUF_REGEX`)**: Automatically excludes auxiliary `LoRA`, `adapter`, `mmproj`, `projector`, and `draft` GGUF files from base model auto-selection and inspects Hugging Face repo files before attempting native `ollama pull hf.co/...` so `:latest` cannot accidentally pull a small LoRA adapter instead of the main sharded model.
+- **Expanded Quantization Pattern Support**: Added support for newer `TQ*` and `MXFP4`/`MXFP4_MOE` GGUF quantization tags.
+
 ## 2026-12-13 -- Hugging Face Safetensors Import Support
 
 ### Added

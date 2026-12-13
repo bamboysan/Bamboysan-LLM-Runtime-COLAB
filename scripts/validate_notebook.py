@@ -206,6 +206,33 @@ def main():
         (st_dir / "config.json").write_text("{}", encoding="utf-8")
         (st_dir / "model.safetensors").write_bytes(b"")
         assert ns1["parse_model_input"](str(st_dir)) == {"type": "local_safetensors", "path": str(st_dir)}
+
+    sharded_repo_files = [
+        "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-F16.gguf",
+        "mmproj-BF16.gguf",
+        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf",
+        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00002-of-00002.gguf",
+        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf",
+        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf",
+        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf",
+        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00002-of-00002.gguf",
+    ]
+    picked_default = ns1["select_gguf_file"](sharded_repo_files)
+    assert picked_default == "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf", picked_default
+    assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="UD-IQ2_XS") == "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf"
+    assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="F16") is None
+    shards_ok, shards_miss = ns1["find_gguf_shards"](
+        sharded_repo_files, "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf"
+    )
+    assert shards_ok == [
+        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf",
+        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf",
+    ] and shards_miss == []
+    _, shards_missing = ns1["find_gguf_shards"](
+        ["UD-Q4_K_M/m-00001-of-00002.gguf"], "UD-Q4_K_M/m-00001-of-00002.gguf"
+    )
+    assert shards_missing == ["UD-Q4_K_M/m-00002-of-00002.gguf"]
+    assert ns1["extract_quant"]("model-MXFP4_MOE.gguf") == "MXFP4_MOE"
     print("[PASS] Cell 1 unit tests passed")
 
     # 7. Cell 2 & GATEWAY_CODE unit tests
