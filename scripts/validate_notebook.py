@@ -233,6 +233,22 @@ def main():
     )
     assert shards_missing == ["UD-Q4_K_M/m-00002-of-00002.gguf"]
     assert ns1["extract_quant"]("model-MXFP4_MOE.gguf") == "MXFP4_MOE"
+
+    size_map = {
+        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf": 12 * 1024**3,
+        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00002-of-00002.gguf": 10 * 1024**3,
+        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf": 22 * 1024**3,
+        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf": 11 * 1024**3,
+        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf": 23 * 1024**3,
+        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00002-of-00002.gguf": 11 * 1024**3,
+    }
+    variants = ns1["list_hf_quantizations"](sharded_repo_files, size_map)
+    assert [v["quant"] for v in variants] == ["UD-IQ2_XS", "UD-Q4_K_M", "UD-Q4_K_XL"], variants
+    assert variants[0]["shard_count"] == 2 and variants[0]["size_bytes"] == 22 * 1024**3
+    assert ns1["vram_fit_label_for_size"](22 * 1024**3, 40 * 1024**3) == "GPU FIT"
+    assert ns1["vram_fit_label_for_size"](34 * 1024**3, 40 * 1024**3) == "TIGHT VRAM"
+    assert ns1["vram_fit_label_for_size"](33 * 1024**3, 24 * 1024**3) == "HYBRID / CPU OFFLOAD"
+    assert ns1["vram_fit_label_for_size"](10 * 1024**3, 0) == "CPU ONLY"
     print("[PASS] Cell 1 unit tests passed")
 
     # 7. Cell 2 & GATEWAY_CODE unit tests

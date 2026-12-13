@@ -2,6 +2,12 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-13 -- Hugging Face Quantization Inspector
+
+### Added
+- **On-Demand Hugging Face Quantization Listing (`INSPECT_HF_QUANTIZATIONS`)**: Added an optional checkbox in Cell 1 Section 5 that inspects Hugging Face repositories without downloading, printing all available single-file and sharded GGUF quantizations (or Safetensors totals) sorted by size with shard counts, total GB, GPU VRAM fit estimates (`GPU FIT`, `TIGHT VRAM`, `HYBRID / CPU OFFLOAD`), and copy-ready `hf.co/owner/repo:<quant>` references.
+- **Automatic Suggestions on Mismatched Quantization Tags**: When a requested quantization tag is not found in a Hugging Face GGUF repository during normal download mode, Cell 1 automatically displays the valid available quantizations in that repository.
+
 ## 2026-12-13 -- Sharded Multi-File GGUF Auto-Merge & LoRA Filter
 
 ### Added
