@@ -180,8 +180,31 @@ def main():
         ("hf.co/bartowski/Test-GGUF:Q8_0", {"type": "hf_repo", "repo_id": "bartowski/Test-GGUF", "quant": "Q8_0"}),
         ("https://huggingface.co/unsloth/Test-GGUF/tree/main/UD-Q4_K_XL", {"type": "hf_repo", "repo_id": "unsloth/Test-GGUF", "quant": "UD-Q4_K_XL"}),
         ("https://huggingface.co/u/r/blob/main/m-Q6_K.gguf?download=true", {"type": "hf_file", "repo_id": "u/r", "revision": "main", "file": "m-Q6_K.gguf"}),
+        ("https://huggingface.co/Qwen/Test-7B/blob/main/model.safetensors", {"type": "hf_safetensors", "repo_id": "Qwen/Test-7B", "revision": "main", "quant": None}),
     ]:
         assert ns1["parse_model_input"](raw) == expected, f"parse_model_input failed for {raw}"
+
+    st_repo_files = [
+        "README.md", "config.json", "generation_config.json", "tokenizer.json",
+        "tokenizer_config.json", "merges.txt", "model.safetensors.index.json",
+        "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
+        "consolidated.safetensors", "original/consolidated.00.pth", "onnx/model.onnx"
+    ]
+    selected_st = ns1["select_safetensors_files"](st_repo_files)
+    assert "model-00001-of-00002.safetensors" in selected_st and "config.json" in selected_st and "merges.txt" in selected_st
+    assert "consolidated.safetensors" not in selected_st and "README.md" not in selected_st
+    assert "original/consolidated.00.pth" not in selected_st and "onnx/model.onnx" not in selected_st
+    assert ns1["select_safetensors_files"](["config.json", "README.md"]) == []
+    assert ns1["select_safetensors_files"](["adapter_config.json", "adapter_model.safetensors"]) == []
+    assert ns1["normalize_ollama_quantize"]("Q4_K_M") == "q4_K_M"
+    assert ns1["normalize_ollama_quantize"]("FP16") == "f16"
+    assert ns1["normalize_ollama_quantize"]("IQ4_XS") is None
+    with tempfile.TemporaryDirectory() as td:
+        st_dir = Path(td) / "my_st_model"
+        st_dir.mkdir()
+        (st_dir / "config.json").write_text("{}", encoding="utf-8")
+        (st_dir / "model.safetensors").write_bytes(b"")
+        assert ns1["parse_model_input"](str(st_dir)) == {"type": "local_safetensors", "path": str(st_dir)}
     print("[PASS] Cell 1 unit tests passed")
 
     # 7. Cell 2 & GATEWAY_CODE unit tests

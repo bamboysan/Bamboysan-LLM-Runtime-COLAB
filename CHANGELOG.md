@@ -2,6 +2,13 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-13 -- Hugging Face Safetensors Import Support
+
+### Added
+- **Automatic Hugging Face Safetensors Import**: When a Hugging Face repository does not contain `.gguf` files (or when a direct `.safetensors` file URL or local Safetensors folder is provided), Cell 1 automatically detects `config.json` + top-level `*.safetensors` + tokenizer files, filters out duplicate `consolidated.safetensors` weights and non-weight subdirectories (`original/`, `onnx/`), checks NVMe disk space upfront, downloads via `snapshot_download`, and imports into Ollama via `ollama create`.
+- **Optional On-the-Fly Quantization Suffix**: Safetensors repos import native weights by default (preserving no forced quantization dropdown), while explicitly appending a supported suffix (e.g. `hf.co/org/model:Q4_K_M` or `:Q8_0`) passes `--quantize` to `ollama create`.
+- **LoRA Adapter & Pre-Quantized Safetensors Diagnostics**: Detects standalone LoRA adapter repos (`adapter_config.json` without `config.json`) and warns when `quantization_config` (AWQ/GPTQ/etc.) is declared in `config.json`.
+
 ## 2026-12-10 -- TryCloudflare 429 Auto-Fallback & Python 3.13 Colab Fix
 
 ### Added

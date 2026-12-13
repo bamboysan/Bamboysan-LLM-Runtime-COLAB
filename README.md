@@ -17,7 +17,7 @@ Google Colab GPU Runtime
 |     |-- Google Drive Workspace & Hardware Inspection
 |     |-- Anti-Disconnect Keep-Alive (Browser + Background Monitor)
 |     |-- Optimized Ollama Server (Flash Attention, KV Cache, Native/Fixed Context)
-|     |-- Universal Model Downloader (Ollama Registry, Hugging Face, Direct/Local GGUF)
+|     |-- Universal Model Downloader (Ollama Registry, Hugging Face GGUF & Safetensors, Direct/Local Models)
 |     |-- Modelfile Injection (Coding Agent / Chat Bot / Custom Presets, GPU Offload, Batch, Max Output, repeat_last_n, System Prompt)
 |     |-- Automatic VRAM Fit Analysis & Active Model VRAM Preload
 |
@@ -46,7 +46,7 @@ Google Colab GPU Runtime
 
 ## Key Features
 
-- **Flexible Model Ingestion**: Download from Ollama registry tags (`model:tag`, `user/model:tag`), `ollama pull`/`ollama run` commands, `ollama.com` URLs, Hugging Face repositories (`hf.co/user/repo`, `hf.co/user/repo:Q8_0`, full URLs including sharded subfolders), direct `.gguf` URLs (`/blob/` or `/resolve/`), external `.gguf` links, or local/Drive `.gguf` files. Quantization automatically matches the model or file you provide.
+- **Flexible Model Ingestion (GGUF & Safetensors)**: Download from Ollama registry tags (`model:tag`, `user/model:tag`), `ollama pull`/`ollama run` commands, `ollama.com` URLs, Hugging Face GGUF or Safetensors repositories (`hf.co/user/repo`, `hf.co/user/repo:Q8_0`, full URLs including sharded models), direct `.gguf`/`.safetensors` URLs (`/blob/` or `/resolve/`), external `.gguf` links, or local/Drive `.gguf` files and Safetensors folders. Quantization automatically matches the model you provide (Safetensors repos import native weights unless you append a quantization suffix such as `:Q4_K_M` or `:Q8_0`).
 - **Native Model Context Support (`Default`)**: Uses each model's true native context length extracted from GGUF metadata (prioritizing primary text architecture on multimodal models) without artificial server-side caps. Fixed context caps remain available and are automatically clamped to each model's native maximum.
 - **Inference Parameter Presets & Full Control**: Choose built-in sampling presets for **`Coding Agent`** (`temperature=0.15`, `top_p=0.85`, `top_k=30`, `min_p=0.05`, `repeat_penalty=1.05`, `repeat_last_n=64`), **`Chat Bot`** (`temperature=0.7`, `top_p=0.9`, `top_k=40`, `min_p=0.05`, `repeat_penalty=1.12`, `repeat_last_n=256`), or **`Custom (Manual)`**, combined with `num_gpu`, `num_batch`, `num_predict` (`MAX_OUTPUT_TOKENS`), and optional `SYSTEM_PROMPT`, applied cleanly to Modelfiles without duplicating weights on disk.
 - **VRAM Fit Analysis & Preloading**: Computes architecture-accurate KV cache memory requirements against your Colab GPU (T4, L4, A100, H100), flags offload risk with concrete tuning recommendations, and preloads the active model into VRAM to eliminate cold-start latency.
