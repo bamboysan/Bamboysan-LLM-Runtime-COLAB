@@ -2,6 +2,15 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-15 -- Optional mmproj/LoRA Toggles, Cleaner VRAM Notes & README Refresh
+
+### Added
+- **Optional Vision (`mmproj`) & LoRA Adapter Toggles**: Added `INCLUDE_MMPROJ_VISION` and `INCLUDE_LORA_ADAPTER` checkboxes (default `False`) in Cell 1 Section 5. When enabled, Cell 1 downloads matching auxiliary `mmproj*.gguf` (`FROM <mmproj>`) and/or `*-lora-*.gguf` (`ADAPTER <lora>`) files from Hugging Face and attaches them during `ollama create`, with automatic fallback to base-model-only registration if Ollama rejects the auxiliary file.
+- **GitHub README Badges & Tables**: Upgraded `README.md` with Colab/CI/License/Engine/API badges, model ingestion cheat sheet, parameter presets comparison table, and tunnel providers comparison table.
+
+### Changed
+- **Removed Generic VRAM Boilerplate Advice**: Updated `_build_vram_recommendation` so weights exceeding GPU VRAM no longer emit generic template advice (e.g. suggesting `Q4_K_M` even when the user already selected a smaller quant or sparse N-gram MoE model); recommendations now appear only when concrete KV cache or context adjustments can make the model fit.
+
 ## 2026-12-13 -- Hugging Face Quantization Inspector
 
 ### Added

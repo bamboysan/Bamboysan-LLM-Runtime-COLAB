@@ -172,6 +172,8 @@ def main():
     assert fit_ok["status"] == "FIT" and fit_ok["badge"] == ("GPU FIT", "ok")
     fit_over = ns1["analyze_vram_fit"](28 * 1024**3, show_mm, 131072, 131072, 40 * 1024**3, "f16", 1)
     assert fit_over["status"] == "OVER_VRAM" and "q8_0" in fit_over["recommendation"]
+    fit_heavy = ns1["analyze_vram_fit"](31 * 1024**3, show_mm, 16384, 131072, 22 * 1024**3, "f16", 1)
+    assert fit_heavy["status"] == "OVER_VRAM" and fit_heavy["recommendation"] == ""
 
     for raw, expected in [
         ("model:tag", {"type": "ollama", "tag": "model:tag"}),
@@ -221,6 +223,8 @@ def main():
     assert picked_default == "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf", picked_default
     assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="UD-IQ2_XS") == "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf"
     assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="F16") is None
+    assert ns1["select_auxiliary_gguf"](sharded_repo_files, "mmproj") == "mmproj-BF16.gguf"
+    assert ns1["select_auxiliary_gguf"](sharded_repo_files, "lora") == "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-F16.gguf"
     shards_ok, shards_miss = ns1["find_gguf_shards"](
         sharded_repo_files, "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf"
     )
