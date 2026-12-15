@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Bamboysan LLM Runtime COLAB
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: cell
+    attributes:
+      label: Affected Cell
+      options:
+        - Cell 1 - Ollama Engine & Model Manager
+        - Cell 2 - Service Gateway (URL Tunnel)
+        - Cell 2 - Service Gateway (LibreChat Web UI)
+        - Cell 3 - Telemetry, Benchmark & Diagnostics
+        - Documentation / CI
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Colab GPU & Runtime
+      placeholder: "e.g. L4 22.5 GB, Python 3.13"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model Input (if applicable)
+      placeholder: "e.g. hf.co/owner/repo:Q4_K_M"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and steps to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (remove any API keys or tokens)
+      description: Paste the structured error output or relevant Cell 3 diagnostics log.
+      render: text

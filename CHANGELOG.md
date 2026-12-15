@@ -5,6 +5,7 @@ All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this fi
 ## 2026-12-15 -- Optional mmproj/LoRA Toggles, Cleaner VRAM Notes & README Refresh
 
 ### Added
+- **CI Matrix & Community Standards**: Updated `.github/workflows/validate.yml` to Node 24 actions (`actions/checkout@v7`, `actions/setup-python@v7`) with Python `3.11` and `3.13` test matrix, added Issue and PR templates under `.github/`, and added Coding Agent & IDE integration examples (Cline/Roo Code, Continue, OpenCode, Aider) to `docs/API_USAGE.md`.
 - **Optional Vision (`mmproj`) & LoRA Adapter Toggles**: Added `INCLUDE_MMPROJ_VISION` and `INCLUDE_LORA_ADAPTER` checkboxes (default `False`) in Cell 1 Section 5. When enabled, Cell 1 downloads matching auxiliary `mmproj*.gguf` (`FROM <mmproj>`) and/or `*-lora-*.gguf` (`ADAPTER <lora>`) files from Hugging Face and attaches them during `ollama create`, with automatic fallback to base-model-only registration if Ollama rejects the auxiliary file.
 - **GitHub README Badges & Tables**: Upgraded `README.md` with Colab/CI/License/Engine/API badges, model ingestion cheat sheet, parameter presets comparison table, and tunnel providers comparison table.
 

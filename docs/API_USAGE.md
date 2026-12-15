@@ -96,3 +96,65 @@ Aggregated per-key metrics are flushed every 15 seconds (and on clean shutdown) 
 ```
 
 Raw keys are never written to metrics files; each key is represented by a masked identifier (`sk-xxx...xxxx#<sha256_prefix>`). Run **Cell 3** to inspect live usage metrics directly in Colab.
+
+---
+
+## Coding Agent & IDE Integrations
+
+When using an AI coding agent, select **`PARAMETER_PRESET = "Coding Agent"`** in Cell 1 (`temperature=0.15`, `top_p=0.85`, `top_k=30`, `min_p=0.05`, `repeat_penalty=1.05`, `repeat_last_n=64`) and keep **`DEFAULT_CONTEXT_LENGTH = "Default"`** (or at least `32768`+ if capping VRAM) so tool calls, diffs, and large code files stay accurate.
+
+### Cline / Roo Code (VS Code)
+
+- **API Provider**: `OpenAI Compatible`
+- **Base URL**: `https://your-endpoint/v1`
+- **API Key**: `sk-your-api-key`
+- **Model ID**: Exact tag shown as `Default model` in Cell 2 (e.g. `qwen3-coder:latest`)
+
+### Continue (`~/.continue/config.yaml`)
+
+```yaml
+name: Bamboysan Colab Runtime
+version: 1.0.0
+schema: v1
+models:
+  - name: Colab LLM
+    provider: openai
+    model: your-model:tag
+    apiBase: https://your-endpoint/v1
+    apiKey: sk-your-api-key
+    roles:
+      - chat
+      - edit
+      - apply
+```
+
+### OpenCode (`opencode.json`)
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "bamboysan-colab": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Bamboysan Colab",
+      "options": {
+        "baseURL": "https://your-endpoint/v1",
+        "apiKey": "sk-your-api-key"
+      },
+      "models": {
+        "your-model:tag": {
+          "name": "your-model:tag"
+        }
+      }
+    }
+  }
+}
+```
+
+### Aider (CLI)
+
+```bash
+export OPENAI_API_BASE="https://your-endpoint/v1"
+export OPENAI_API_KEY="sk-your-api-key"
+aider --model openai/your-model:tag
+```
