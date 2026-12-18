@@ -35,7 +35,7 @@ Google Colab GPU Runtime
 |
 |-- Cell 1: Ollama Engine & Model Manager
 |     |-- Google Drive Workspace, GPU Detection & Anti-Disconnect Keep-Alive
-|     |-- Optimized Ollama Server (Flash Attention, KV Cache, Native/Fixed Context)
+|     |-- Optimized Ollama Server (Flash Attention, q8_0 KV Cache, Native/Fixed Context, Physical-Core num_thread)
 |     |-- Universal Model Downloader (Ollama, Single GGUF, Sharded GGUF + Auto-Merge, Safetensors)
 |     |-- On-Demand HF Quantization Inspector & Optional mmproj Vision / LoRA Adapter Attachment
 |     |-- Modelfile Injection (Coding Agent / Chat Bot / Custom Presets, GPU Offload, System Prompt)

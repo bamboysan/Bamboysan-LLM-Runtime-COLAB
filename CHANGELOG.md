@@ -2,6 +2,19 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-18 -- Performance Optimization & Resilience Hardening
+
+### Changed
+- **Default `KV_CACHE_TYPE = q8_0` with Flash Attention Auto-Guard**: Switched default KV cache quantization from `f16` to `q8_0` (~50% KV cache VRAM reduction for long native contexts, keeping more model layers on GPU) and automatically enforced `OLLAMA_FLASH_ATTENTION=1` whenever `KV_CACHE_TYPE != f16`.
+- **Automatic Physical-Core `num_thread` Tuning**: Added `detect_physical_cpu_cores()` in Cell 1 and embedded `PARAMETER num_thread` automatically to prevent hyperthread memory-bandwidth contention during hybrid CPU/GPU offloading (such as large MoE/N-gram models).
+- **Non-Blocking API Gateway & Local NVMe Live Logs**: Moved live service logs (`ollama_server.log`, `gateway_access.log`, `gateway_server.log`, `librechat_server.log`, `mongodb.log`, `runtime_heartbeat.log`) from Google Drive FUSE to local NVMe (`/content/runtime_logs/`), offloaded periodic Drive metrics flushing to `asyncio.to_thread(save_metrics)`, tuned `TCPConnector(limit=0, keepalive_timeout=60)`, and skipped body reads on `GET`/`HEAD` requests. Cell 3 automatically inspects local NVMe logs first with Drive fallback.
+- **Lazy Dependency Installation (`ensure_pip_packages`)**: Checked `importlib.util.find_spec` before calling `pip install` in Cells 1 and 2, accelerating repeat cell executions by 10-25 seconds.
+
+### Fixed
+- **Protected Base Model Registration on Optional `mmproj`/`LoRA` Download Failures**: Wrapped optional auxiliary downloads in `download_optional_aux_ggufs()` in separate `try/except` blocks so transient network failures never discard a downloaded/merged base model.
+- **Staged Auxiliary Fallback in `register_gguf()`**: When both `mmproj` and `LoRA` are enabled and `ollama create` rejects the combination, Cell 1 now retries progressively (`mmproj` only -> `LoRA` only -> base model only) instead of dropping both immediately.
+- **Broadened Mid-Stream Disconnect Handling**: Replaced `except ConnectionResetError:` with `except ConnectionError:` in `GATEWAY_CODE` so `BrokenPipeError` and `ConnectionAbortedError` record cleanly as HTTP `499`.
+
 ## 2026-12-15 -- Optional mmproj/LoRA Toggles, Cleaner VRAM Notes & README Refresh
 
 ### Added

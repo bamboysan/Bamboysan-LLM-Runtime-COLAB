@@ -92,13 +92,22 @@ def main():
 
     # 6. Cell 1 unit tests (including Coding Agent / Chat Bot / Custom presets)
     assert ns1["resolve_fixed_context"]() is None
+    assert ns1["KV_CACHE_TYPE"] == "q8_0"
     assert "repeat_last_n" in ns1["MANAGED_PARAM_KEYS"]
     assert "num_predict" in ns1["MANAGED_PARAM_KEYS"]
+    assert "num_thread" in ns1["MANAGED_PARAM_KEYS"]
+    assert ns1["detect_physical_cpu_cores"]() >= 1
     assert ns1["parse_int"]("64.0", "REPEAT_LAST_N") == 64
     assert ns1["parse_int"]("16,384", "DEFAULT_CONTEXT_LENGTH") == 16384
 
+    ns1["FLASH_ATTENTION"] = False
+    ns1["KV_CACHE_TYPE"] = "q8_0"
+    env_guarded = ns1["build_ollama_env"]({"models": Path("/tmp/m")}, None)
+    assert env_guarded["OLLAMA_FLASH_ATTENTION"] == "1"
+    ns1["FLASH_ATTENTION"] = True
+
     bp, preset = ns1["get_base_params"]()
-    assert preset == "Coding Agent"
+    assert preset == "Coding Agent" and bp["num_thread"] >= 1
     assert bp["temperature"] == 0.15 and bp["top_p"] == 0.85 and bp["top_k"] == 30
     assert bp["min_p"] == 0.05 and bp["repeat_penalty"] == 1.05 and bp["repeat_last_n"] == 64 and bp["num_predict"] == -1
 
@@ -290,6 +299,10 @@ def main():
     assert 'active_service.json").unlink(missing_ok=True)' in c2
     assert '"accept-encoding"' in ns2["GATEWAY_CODE"] and '"origin"' in ns2["GATEWAY_CODE"]
     assert "CF-Connecting-IP" in ns2["GATEWAY_CODE"] and "X-Accel-Buffering" in ns2["GATEWAY_CODE"]
+    assert "asyncio.to_thread(save_metrics)" in ns2["GATEWAY_CODE"]
+    assert "except ConnectionError:" in ns2["GATEWAY_CODE"]
+    assert "keepalive_timeout=60" in ns2["GATEWAY_CODE"]
+    assert "ensure_pip_packages" in c1 and "ensure_pip_packages" in c2
     with tempfile.TemporaryDirectory() as td:
         target_json = Path(td) / "sub" / "state.json"
         ns2["write_json_atomic"](target_json, {"ok": True})
