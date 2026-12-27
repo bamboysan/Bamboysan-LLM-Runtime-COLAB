@@ -49,11 +49,17 @@ def main():
     c3 = "".join(cells[3]["source"])
     full_text = "\n".join((c0, c1, c2, c3))
 
-    # 1. Pure ASCII / icon-free check across notebook and docs
+    # 1. Pure ASCII / icon-free / markdown strikethrough check across notebook
     non_ascii = [(i, ch, hex(ord(ch))) for i, ch in enumerate(full_text) if ord(ch) > 127]
     assert not non_ascii, f"Non-ASCII characters detected in notebook: {non_ascii[:10]}"
     assert "<svg" not in full_text.lower(), "Inline SVG detected in notebook"
-    print("[PASS] Strict icon-free / pure ASCII check passed")
+    for idx, cell in enumerate(cells):
+        src_text = "".join(cell["source"])
+        for ln_no, ln in enumerate(src_text.splitlines(), 1):
+            is_md = cell["cell_type"] == "markdown" or ln.lstrip().startswith("#@markdown")
+            if is_md and not ln.strip().startswith(("```", "~~~")):
+                assert ln.count("~") < 2, f"Cell {idx} line {ln_no} has >=2 '~' (accidental GFM strikethrough): {ln}"
+    print("[PASS] Strict icon-free / pure ASCII / no-strikethrough check passed")
 
     # 2. Forbidden legacy / version / blue-UI / secret checks
     for forbidden in (
@@ -262,6 +268,73 @@ def main():
     assert ns1["vram_fit_label_for_size"](34 * 1024**3, 40 * 1024**3) == "TIGHT VRAM"
     assert ns1["vram_fit_label_for_size"](33 * 1024**3, 24 * 1024**3) == "HYBRID / CPU OFFLOAD"
     assert ns1["vram_fit_label_for_size"](10 * 1024**3, 0) == "CPU ONLY"
+
+    # Skip-if-installed, source_tag_map, and fast parameter matching tests
+    assert ns1["normalize_source_key"]('  "ollama pull llama3.1:8b"  ') == "llama3.1:8b"
+    assert ns1["normalize_source_key"]("https://huggingface.co/u/r/tree/main/UD-Q4_K_XL/") == "https://huggingface.co/u/r/tree/main/UD-Q4_K_XL"
+    installed_sample = ["qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl", "llama3.1:latest", "hf.co/user/Repo:Q4_K_M"]
+    assert ns1["match_installed_tag"]("llama3.1", installed_sample) == "llama3.1:latest"
+    assert ns1["match_installed_tag"]("hf.co/user/repo:q4_k_m", installed_sample) == "hf.co/user/Repo:Q4_K_M"
+    assert ns1["match_installed_tag"]("qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl", installed_sample) == "qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl"
+    assert ns1["match_installed_tag"]("missing:latest", installed_sample) is None
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        fake_logs = td_path / "logs"
+        fake_logs.mkdir()
+        (fake_logs / "installed_models.json").write_text(json.dumps({
+            "source_tag_map": {"https://huggingface.co/u/r/": "r:q4_k_m"},
+            "session_downloaded": [{"source": "llama3.1", "ollama_tag": "llama3.1:latest"}]
+        }), encoding="utf-8")
+        old_sf1 = ns1["STATE_FILE"]
+        ns1["STATE_FILE"] = td_path / "missing_state.json"
+        try:
+            loaded_map = ns1["load_source_tag_map"]({"logs": fake_logs})
+            assert loaded_map["https://huggingface.co/u/r"] == "r:q4_k_m"
+            assert loaded_map["llama3.1"] == "llama3.1:latest"
+        finally:
+            ns1["STATE_FILE"] = old_sf1
+    reused_tag, reused_flag = ns1["acquire_model"](
+        "https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/main/UD-Q4_K_XL",
+        "", None, {"models": Path("/tmp"), "base": Path("/tmp")},
+        installed_names=installed_sample,
+        source_map={"https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/main/UD-Q4_K_XL": "qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl"}
+    )
+    assert reused_tag == "qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl" and reused_flag is True
+    reused_tag2, reused_flag2 = ns1["acquire_model"](
+        "llama3.1", "", None, {"models": Path("/tmp"), "base": Path("/tmp")},
+        installed_names=installed_sample, source_map={}
+    )
+    assert reused_tag2 == "llama3.1:latest" and reused_flag2 is True
+
+    show_tuned = {
+        "parameters": (
+            "num_ctx                        32768\n"
+            "num_gpu                        -1\n"
+            "num_batch                      2048\n"
+            "num_thread                     4\n"
+            "num_predict                    -1\n"
+            "temperature                    0.15\n"
+            "top_p                          0.85\n"
+            "top_k                          30\n"
+            "min_p                          0.05\n"
+            "repeat_penalty                 1.05\n"
+            "repeat_last_n                  64\n"
+            'stop                           "<|im_end|>"\n'
+        ),
+        "system": "Be concise."
+    }
+    target_match = {
+        "num_ctx": 32768, "num_gpu": -1, "num_batch": 2048, "num_thread": 4, "num_predict": -1,
+        "temperature": 0.15, "top_p": 0.85, "top_k": 30, "min_p": 0.05, "repeat_penalty": 1.05, "repeat_last_n": 64
+    }
+    assert ns1["parameters_already_match"](show_tuned, target_match, "") is True
+    assert ns1["parameters_already_match"](show_tuned, target_match, "Be concise.") is True
+    assert ns1["parameters_already_match"](show_tuned, target_match, "Different prompt") is False
+    assert ns1["parameters_already_match"](show_tuned, {**target_match, "num_ctx": 65536}, "") is False
+    assert ns1["parameters_already_match"](show_tuned, {k: v for k, v in target_match.items() if k != "num_ctx"}, "", expect_num_ctx=False) is False
+    assert 'f"FROM {model_tag}\\n\\n{extra_block}"' in c1
+    assert "_run_ollama_create_stream" in c1
+    assert "source_tag_map" in c1
     print("[PASS] Cell 1 unit tests passed")
 
     # 7. Cell 2 & GATEWAY_CODE unit tests

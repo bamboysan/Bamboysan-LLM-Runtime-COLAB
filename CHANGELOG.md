@@ -2,6 +2,17 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-27 -- Skip-If-Installed Re-Runs, Instant Parameter Updates & Markdown Fix
+
+### Fixed
+- **Prevented Full Re-Download on Cell 1 Re-Runs**: Added 3-layer skip-if-installed detection (`MODEL_ALIAS`, persisted `source_tag_map` in local state + Drive `installed_models.json`, and pre-download tag prediction across Ollama registry, Hugging Face single/sharded GGUF, Hugging Face Safetensors, direct `.gguf` URLs, and local/Drive models) so changing `DEFAULT_CONTEXT_LENGTH` or parameter presets and re-running Cell 1 reuses already-installed models instead of re-downloading 60+ GB weights from scratch.
+- **Eliminated 60+ GB Blob Re-Hashing on Parameter Changes**: Updated `apply_inference_parameters()` to skip `ollama create` completely (`parameters_already_match`) when all parameters already match, and to use fast in-place `FROM <model_tag>` manifests (~1 second, reusing blob digests directly) whenever updating context length or sampling presets, falling back to full `ollama show --modelfile` rewriting only when stripping an old `num_ctx` or if the fast path fails.
+- **Accidental GFM Strikethrough in Cell 1 Form Description**: Replaced paired tilde characters (`~50% ... (~75%)`) in the `KV_CACHE_TYPE` form description with plain wording (`about 50%` / `(about 75%)`) and added an automated regression check forbidding accidental double-tilde strikethroughs in markdown lines.
+
+### Changed
+- **Live Progress for Large GGUF Imports & Shard Merges**: Extracted `_run_ollama_create_stream()` for `register_gguf()` and `register_safetensors_dir()` and streamed `llama-gguf-split --merge` output so 60+ GB model imports display live progress milestones instead of waiting silently.
+- **Skip Unnecessary Ollama Restarts**: `install_and_start_ollama()` now keeps the active `ollama serve` process running (preserving warm models in VRAM) when `ollama_alive()` is True and `ollama_env` matches the current form settings.
+
 ## 2026-12-18 -- Performance Optimization & Resilience Hardening
 
 ### Changed
