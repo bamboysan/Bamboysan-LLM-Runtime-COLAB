@@ -108,7 +108,7 @@ When using an AI coding agent, select **`PARAMETER_PRESET = "Coding Agent"`** in
 - **API Provider**: `OpenAI Compatible`
 - **Base URL**: `https://your-endpoint/v1`
 - **API Key**: `sk-your-api-key`
-- **Model ID**: Exact tag shown as `Default model` in Cell 2 (e.g. `qwen3-coder:latest`)
+- **Model ID**: Exact tag shown as `Default model` in Cell 2 (e.g. `your-model:tag`)
 
 ### Continue (`~/.continue/config.yaml`)
 
