@@ -339,6 +339,47 @@ def main():
     assert "source_tag_map" in c1
     assert "max_workers=16" in c1
 
+    raw_spinner = (
+        "gathering model components \x1b[?25l\u280b gathering model components "
+        "\x1b[2K\x1b[1G\u2819 gathering model components\n"
+    )
+    assert ns1["_clean_ollama_stream_segments"](raw_spinner) == ["gathering model components"] * 3
+    fake_sha_long = "ecafa2a7ff2f4ece5adc973a3c5180b5d2cc567108ebb02a52bbf39606e55a75"
+    noisy_stream = [
+        raw_spinner,
+        f"copying file sha256:{fake_sha_long} 1% \u280b gathering model components\n",
+        f"copying file sha256:{fake_sha_long} 20% \u2819 gathering model components\n",
+        f"copying file sha256:{fake_sha_long} 37% \u2826 gathering model components\n",
+        f"copying file sha256:{fake_sha_long} 37% \u2827 gathering model components\n",
+        f"copying file sha256:{fake_sha_long} 41% \u2838 gathering model components\n",
+        f"copying file sha256:{fake_sha_long} 100%\n",
+        f"parsing GGUF \u280b gathering model components\n",
+        f"copying file sha256:{fake_sha_long} 100%\n",
+        f"using existing layer sha256:{fake_sha_long}\n",
+        "writing manifest\n",
+        "success\n",
+    ]
+    old_popen = ns1["subprocess"].Popen
+    ns1["subprocess"].Popen = lambda *a, **kw: type("P", (), {"stdout": iter(noisy_stream), "wait": lambda self: 0})()
+    stream_buf = io.StringIO()
+    try:
+        with redirect_stdout(stream_buf):
+            rc_s, lines_s = ns1["_run_ollama_create_stream"](["ollama", "create", "demo"])
+    finally:
+        ns1["subprocess"].Popen = old_popen
+    printed_s = [ln.strip() for ln in stream_buf.getvalue().splitlines() if ln.strip()]
+    assert rc_s == 0
+    assert printed_s == [
+        "gathering model components",
+        "copying file sha256:ecafa2a7ff2f 20%",
+        "copying file sha256:ecafa2a7ff2f 41%",
+        "copying file sha256:ecafa2a7ff2f 100%",
+        "parsing GGUF",
+        "using existing layer sha256:ecafa2a7ff2f",
+        "writing manifest",
+        "success",
+    ], printed_s
+
     fake_sha = "a" * 64
     assert ns1["extract_hf_lfs_sha256"](type("P", (), {"lfs": {"sha256": fake_sha.upper()}})()) == fake_sha
     assert ns1["extract_hf_lfs_sha256"](type("P", (), {"lfs": type("L", (), {"sha256": fake_sha})()})()) == fake_sha
