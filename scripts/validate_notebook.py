@@ -61,11 +61,12 @@ def main():
                 assert ln.count("~") < 2, f"Cell {idx} line {ln_no} has >=2 '~' (accidental GFM strikethrough): {ln}"
     print("[PASS] Strict icon-free / pure ASCII / no-strikethrough check passed")
 
-    # 2. Forbidden legacy / version / blue-UI / secret checks
+    # 2. Forbidden legacy / version / blue-UI / stray-model / secret checks
     for forbidden in (
         "sillytavern", "danbooru", "wd-eva02", "PRESET_CATALOG",
         "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
-        "qwen3:8b", "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)",
+        "qwen3:8b", "llama3:latest", "qwen4", "ultronforge", "sc117", "bamboyid",
+        "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)",
         "v2.1", "v2.0", "APP_VERSION", "APP_BRAND", "/2.1",
         "render_panel", "display(HTML", "<style>", "import html",
         "raise SystemExit"
@@ -97,6 +98,7 @@ def main():
     validate_colab_params(c3, "Cell 3")
 
     # 6. Cell 1 unit tests (including Coding Agent / Chat Bot / Custom presets)
+    assert ns1["DOWNLOAD_MODELS"] == "" and ns1["HF_TOKEN_INPUT"] == "" and ns1["MODEL_ALIAS"] == "" and ns1["REMOVE_OLLAMA_MODELS"] == ""
     assert ns1["resolve_fixed_context"]() is None
     assert ns1["KV_CACHE_TYPE"] == "q8_0"
     assert "repeat_last_n" in ns1["MANAGED_PARAM_KEYS"]
@@ -225,27 +227,27 @@ def main():
         assert ns1["parse_model_input"](str(st_dir)) == {"type": "local_safetensors", "path": str(st_dir)}
 
     sharded_repo_files = [
-        "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-F16.gguf",
+        "Sample-MoE-P3-LoRA-r2-F16.gguf",
         "mmproj-BF16.gguf",
-        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf",
-        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00002-of-00002.gguf",
-        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf",
-        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf",
-        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf",
-        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00002-of-00002.gguf",
+        "UD-IQ2_XS/Sample-MoE-UD-IQ2_XS-00001-of-00002.gguf",
+        "UD-IQ2_XS/Sample-MoE-UD-IQ2_XS-00002-of-00002.gguf",
+        "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00001-of-00002.gguf",
+        "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00002-of-00002.gguf",
+        "UD-Q4_K_XL/Sample-MoE-UD-Q4_K_XL-00001-of-00002.gguf",
+        "UD-Q4_K_XL/Sample-MoE-UD-Q4_K_XL-00002-of-00002.gguf",
     ]
     picked_default = ns1["select_gguf_file"](sharded_repo_files)
-    assert picked_default == "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf", picked_default
-    assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="UD-IQ2_XS") == "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf"
+    assert picked_default == "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00001-of-00002.gguf", picked_default
+    assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="UD-IQ2_XS") == "UD-IQ2_XS/Sample-MoE-UD-IQ2_XS-00001-of-00002.gguf"
     assert ns1["select_gguf_file"](sharded_repo_files, quant_hint="F16") is None
     assert ns1["select_auxiliary_gguf"](sharded_repo_files, "mmproj") == "mmproj-BF16.gguf"
-    assert ns1["select_auxiliary_gguf"](sharded_repo_files, "lora") == "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-F16.gguf"
+    assert ns1["select_auxiliary_gguf"](sharded_repo_files, "lora") == "Sample-MoE-P3-LoRA-r2-F16.gguf"
     shards_ok, shards_miss = ns1["find_gguf_shards"](
-        sharded_repo_files, "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf"
+        sharded_repo_files, "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00002-of-00002.gguf"
     )
     assert shards_ok == [
-        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf",
-        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf",
+        "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00001-of-00002.gguf",
+        "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00002-of-00002.gguf",
     ] and shards_miss == []
     _, shards_missing = ns1["find_gguf_shards"](
         ["UD-Q4_K_M/m-00001-of-00002.gguf"], "UD-Q4_K_M/m-00001-of-00002.gguf"
@@ -254,12 +256,12 @@ def main():
     assert ns1["extract_quant"]("model-MXFP4_MOE.gguf") == "MXFP4_MOE"
 
     size_map = {
-        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00001-of-00002.gguf": 12 * 1024**3,
-        "UD-IQ2_XS/Qwen4-35B-A3B-abliterated-UD-IQ2_XS-00002-of-00002.gguf": 10 * 1024**3,
-        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00001-of-00002.gguf": 22 * 1024**3,
-        "UD-Q4_K_M/Qwen4-35B-A3B-abliterated-UD-Q4_K_M-00002-of-00002.gguf": 11 * 1024**3,
-        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf": 23 * 1024**3,
-        "UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00002-of-00002.gguf": 11 * 1024**3,
+        "UD-IQ2_XS/Sample-MoE-UD-IQ2_XS-00001-of-00002.gguf": 12 * 1024**3,
+        "UD-IQ2_XS/Sample-MoE-UD-IQ2_XS-00002-of-00002.gguf": 10 * 1024**3,
+        "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00001-of-00002.gguf": 22 * 1024**3,
+        "UD-Q4_K_M/Sample-MoE-UD-Q4_K_M-00002-of-00002.gguf": 11 * 1024**3,
+        "UD-Q4_K_XL/Sample-MoE-UD-Q4_K_XL-00001-of-00002.gguf": 23 * 1024**3,
+        "UD-Q4_K_XL/Sample-MoE-UD-Q4_K_XL-00002-of-00002.gguf": 11 * 1024**3,
     }
     variants = ns1["list_hf_quantizations"](sharded_repo_files, size_map)
     assert [v["quant"] for v in variants] == ["UD-IQ2_XS", "UD-Q4_K_M", "UD-Q4_K_XL"], variants
@@ -270,12 +272,12 @@ def main():
     assert ns1["vram_fit_label_for_size"](10 * 1024**3, 0) == "CPU ONLY"
 
     # Skip-if-installed, source_tag_map, and fast parameter matching tests
-    assert ns1["normalize_source_key"]('  "ollama pull llama3.1:8b"  ') == "llama3.1:8b"
+    assert ns1["normalize_source_key"]('  "ollama pull sample:8b"  ') == "sample:8b"
     assert ns1["normalize_source_key"]("https://huggingface.co/u/r/tree/main/UD-Q4_K_XL/") == "https://huggingface.co/u/r/tree/main/UD-Q4_K_XL"
-    installed_sample = ["qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl", "llama3.1:latest", "hf.co/user/Repo:Q4_K_M"]
-    assert ns1["match_installed_tag"]("llama3.1", installed_sample) == "llama3.1:latest"
+    installed_sample = ["sample-moe-ud:ud-q4_k_xl", "sample-model:latest", "hf.co/user/Repo:Q4_K_M"]
+    assert ns1["match_installed_tag"]("sample-model", installed_sample) == "sample-model:latest"
     assert ns1["match_installed_tag"]("hf.co/user/repo:q4_k_m", installed_sample) == "hf.co/user/Repo:Q4_K_M"
-    assert ns1["match_installed_tag"]("qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl", installed_sample) == "qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl"
+    assert ns1["match_installed_tag"]("sample-moe-ud:ud-q4_k_xl", installed_sample) == "sample-moe-ud:ud-q4_k_xl"
     assert ns1["match_installed_tag"]("missing:latest", installed_sample) is None
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -283,28 +285,28 @@ def main():
         fake_logs.mkdir()
         (fake_logs / "installed_models.json").write_text(json.dumps({
             "source_tag_map": {"https://huggingface.co/u/r/": "r:q4_k_m"},
-            "session_downloaded": [{"source": "llama3.1", "ollama_tag": "llama3.1:latest"}]
+            "session_downloaded": [{"source": "sample-model", "ollama_tag": "sample-model:latest"}]
         }), encoding="utf-8")
         old_sf1 = ns1["STATE_FILE"]
         ns1["STATE_FILE"] = td_path / "missing_state.json"
         try:
             loaded_map = ns1["load_source_tag_map"]({"logs": fake_logs})
             assert loaded_map["https://huggingface.co/u/r"] == "r:q4_k_m"
-            assert loaded_map["llama3.1"] == "llama3.1:latest"
+            assert loaded_map["sample-model"] == "sample-model:latest"
         finally:
             ns1["STATE_FILE"] = old_sf1
     reused_tag, reused_flag = ns1["acquire_model"](
-        "https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/main/UD-Q4_K_XL",
+        "https://huggingface.co/org/Sample-MoE-UD-GGUF/tree/main/UD-Q4_K_XL",
         "", None, {"models": Path("/tmp"), "base": Path("/tmp")},
         installed_names=installed_sample,
-        source_map={"https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/main/UD-Q4_K_XL": "qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl"}
+        source_map={"https://huggingface.co/org/Sample-MoE-UD-GGUF/tree/main/UD-Q4_K_XL": "sample-moe-ud:ud-q4_k_xl"}
     )
-    assert reused_tag == "qwen4-35b-a3b-abliterated-ud:ud-q4_k_xl" and reused_flag is True
+    assert reused_tag == "sample-moe-ud:ud-q4_k_xl" and reused_flag is True
     reused_tag2, reused_flag2 = ns1["acquire_model"](
-        "llama3.1", "", None, {"models": Path("/tmp"), "base": Path("/tmp")},
+        "sample-model", "", None, {"models": Path("/tmp"), "base": Path("/tmp")},
         installed_names=installed_sample, source_map={}
     )
-    assert reused_tag2 == "llama3.1:latest" and reused_flag2 is True
+    assert reused_tag2 == "sample-model:latest" and reused_flag2 is True
 
     show_tuned = {
         "parameters": (
@@ -335,6 +337,55 @@ def main():
     assert 'f"FROM {model_tag}\\n\\n{extra_block}"' in c1
     assert "_run_ollama_create_stream" in c1
     assert "source_tag_map" in c1
+    assert "max_workers=16" in c1
+
+    fake_sha = "a" * 64
+    assert ns1["extract_hf_lfs_sha256"](type("P", (), {"lfs": {"sha256": fake_sha.upper()}})()) == fake_sha
+    assert ns1["extract_hf_lfs_sha256"](type("P", (), {"lfs": type("L", (), {"sha256": fake_sha})()})()) == fake_sha
+    assert ns1["extract_hf_lfs_sha256"](type("P", (), {"lfs": {"sha256": "not-a-sha"}})()) is None
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        gguf_src = td_path / "sample-Q4_K_M.gguf"
+        gguf_src.write_bytes(b"GGUF-TEST-PAYLOAD-123456")
+        real_sha = ns1["compute_file_sha256"](gguf_src)
+        assert len(real_sha) == 64
+        blobs_root = td_path / "ollama_models"
+        old_om = ns1["os"].environ.get("OLLAMA_MODELS")
+        old_urlopen = ns1["urllib"].request.urlopen
+        ns1["os"].environ["OLLAMA_MODELS"] = str(blobs_root)
+        try:
+            class FakeResp:
+                def __init__(self, status=200, lines=()):
+                    self.status = status
+                    self._lines = list(lines)
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+                def __iter__(self): return iter(self._lines)
+
+            def fake_fail_urlopen(req, timeout=15):
+                if req.get_method() == "HEAD":
+                    return FakeResp(200)
+                return FakeResp(200, [b'{"error":"simulated create failure"}\n'])
+            ns1["urllib"].request.urlopen = fake_fail_urlopen
+            ok_fail, reason_fail = ns1["_register_gguf_zerocopy"](gguf_src, "sample:q4_k_m", delete_source=True, known_sha256=real_sha, expected_size=gguf_src.stat().st_size)
+            assert ok_fail is False and "simulated" in reason_fail
+            assert gguf_src.exists() and not (blobs_root / "blobs" / f"sha256-{real_sha}").exists()
+
+            def fake_ok_urlopen(req, timeout=15):
+                if req.get_method() == "HEAD":
+                    return FakeResp(200)
+                return FakeResp(200, [b'{"status":"using existing layer"}\n', b'{"status":"success"}\n'])
+            ns1["urllib"].request.urlopen = fake_ok_urlopen
+            ok_hl, _ = ns1["_register_gguf_zerocopy"](gguf_src, "sample:q4_k_m", delete_source=False)
+            assert ok_hl is True and gguf_src.exists() and (blobs_root / "blobs" / f"sha256-{real_sha}").exists()
+
+            (blobs_root / "blobs" / f"sha256-{real_sha}").unlink()
+            ok_mv, _ = ns1["_register_gguf_zerocopy"](gguf_src, "sample:q4_k_m", delete_source=True, known_sha256=real_sha, expected_size=gguf_src.stat().st_size)
+            assert ok_mv is True and (not gguf_src.exists()) and (blobs_root / "blobs" / f"sha256-{real_sha}").exists()
+        finally:
+            ns1["urllib"].request.urlopen = old_urlopen
+            if old_om is None: ns1["os"].environ.pop("OLLAMA_MODELS", None)
+            else: ns1["os"].environ["OLLAMA_MODELS"] = old_om
     print("[PASS] Cell 1 unit tests passed")
 
     # 7. Cell 2 & GATEWAY_CODE unit tests
