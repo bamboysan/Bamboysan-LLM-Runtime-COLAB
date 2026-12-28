@@ -9,6 +9,7 @@ import hmac
 import importlib.util
 import io
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -96,7 +97,9 @@ def main():
             for removed_token in ("librechat", "mongodb"):
                 assert removed_token not in src_body, f"Forbidden token {removed_token!r} found in {src_file.name}"
     assert "Bamboysan LLM Runtime COLAB" in full_text
-    print("[PASS] Branding, no-version, no-HTML-UI, and forbidden-remnant checks passed")
+    assert "https://github.com/bamboysan/Bamboysan-LLM-Runtime-COLAB" in c0
+    assert "img.shields.io/badge/GitHub-" in c0
+    print("[PASS] Branding, GitHub badge link, no-version, no-HTML-UI, and forbidden-remnant checks passed")
 
     # 3. Clean metadata & outputs check
     for idx, cell in enumerate(cells[1:], 1):
@@ -814,6 +817,18 @@ def main():
     assert ow_env_open["ENABLE_SIGNUP"] == "true"
 
     assert ns2["OPENWEBUI_VENV_DIR"] == Path("/content/openwebui_venv")
+    assert ns2["OPENWEBUI_PYTHON_VERSION"] == "3.12"
+    assert ns2["LOCAL_UV_CACHE_DIR"].as_posix().startswith("/content/") and "/drive/" not in ns2["LOCAL_UV_CACHE_DIR"].as_posix()
+    assert ns2["LOCAL_UV_PYTHON_DIR"].as_posix().startswith("/content/") and "/drive/" not in ns2["LOCAL_UV_PYTHON_DIR"].as_posix()
+    assert ns2["LOCAL_PIP_CACHE_DIR"].as_posix().startswith("/content/") and "/drive/" not in ns2["LOCAL_PIP_CACHE_DIR"].as_posix()
+
+    # build_uv_env strips UV_SYSTEM_PYTHON / PIP_REQUIRE_VIRTUALENV and keeps caches strictly on local NVMe
+    uv_env = ns2["build_uv_env"]({"PATH": "/usr/bin", "UV_SYSTEM_PYTHON": "1", "PIP_REQUIRE_VIRTUALENV": "1"})
+    assert "UV_SYSTEM_PYTHON" not in uv_env and "PIP_REQUIRE_VIRTUALENV" not in uv_env
+    assert uv_env["UV_LINK_MODE"] == "copy"
+    assert uv_env["UV_CACHE_DIR"] == str(ns2["LOCAL_UV_CACHE_DIR"]) and "/drive/" not in Path(uv_env["UV_CACHE_DIR"]).as_posix()
+    assert uv_env["UV_PYTHON_INSTALL_DIR"] == str(ns2["LOCAL_UV_PYTHON_DIR"])
+
     with tempfile.TemporaryDirectory() as td:
         fake_venv = Path(td) / "openwebui_venv"
         cmd_fallback = ns2["resolve_openwebui_command"](fake_venv)
@@ -823,60 +838,108 @@ def main():
         fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
         cmd_bin = ns2["resolve_openwebui_command"](fake_venv)
         assert cmd_bin[0] == str(fake_bin) and "serve" in cmd_bin
-    assert "OPENWEBUI_VENV_DIR" in c2 and "uv" in c2 and '"-m", "venv"' in c2
+    assert "OPENWEBUI_VENV_DIR" in c2 and '"--seed"' in c2 and '"virtualenv"' in c2
+    assert '"-m", "venv"' not in c2, "Cell 2 must not call python -m venv (broken ensurepip on Google Colab)"
     assert "GATEWAY_INTERNAL_KEY" in c2 and "sk-internal-" in c2
 
-    # Regression test: uv venv (no pip) + uv pip failure cleanly wipes and recreates venv via python -m venv + pip
+    # Regression tests for ensure_openwebui():
+    # 1) Happy path via uv (--python 3.12 --seed + local NVMe cache, never Drive FUSE)
+    # 2) Seeded fallback when uv pip fails (reuses seeded 3.12 venv_pip + local NVMe pip cache, no python -m venv)
+    # 3) virtualenv fallback when uv is unavailable (avoids broken ensurepip)
+    # 4) Post-install verification guard raises RuntimeSetupError pointing to openwebui_install.log
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
         fake_venv = td_path / "openwebui_venv"
         fake_logs = td_path / "runtime_logs"
-        fake_base = td_path / "workspace"
-        calls = []
+        fake_base = td_path / "drive" / "MyDrive" / "AI_LLM_Workspace"
+        fake_uv_cache = td_path / "local_uv_cache"
+        fake_uv_py = td_path / "local_uv_python"
+        fake_pip_cache = td_path / "local_pip_cache"
 
         old_venv = ns2["OPENWEBUI_VENV_DIR"]
         old_logs = ns2["LOCAL_LOG_DIR"]
+        old_uv_cache = ns2["LOCAL_UV_CACHE_DIR"]
+        old_uv_py = ns2["LOCAL_UV_PYTHON_DIR"]
+        old_pip_cache = ns2["LOCAL_PIP_CACHE_DIR"]
+        old_cache_drive = ns2["CACHE_BUILD_IN_DRIVE"]
         old_which = ns2["shutil"].which
         old_run_logged = ns2["run_logged"]
         old_sub_run = ns2["subprocess"].run
 
-        def _fake_run_logged(cmd, log_path, cwd=None, env=None, label="Command"):
-            calls.append((label, list(cmd)))
-            if label == "uv venv openwebui":
-                (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
-                (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
-                (fake_venv / "uv_pip_less_marker").write_text("stale", encoding="utf-8")
-            elif label == "uv pip install open-webui":
-                raise RuntimeError("simulated uv pip failure")
-            elif label == "python -m venv openwebui":
-                assert not (fake_venv / "uv_pip_less_marker").exists(), "pip-less uv venv was not wiped before python -m venv"
-                (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
-                (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
-                (fake_venv / "bin" / "pip").write_text("#!/bin/sh\n", encoding="utf-8")
-            elif label == "venv pip install open-webui":
-                assert (fake_venv / "bin" / "pip").exists(), "bin/pip missing before fallback pip install"
-                assert cmd[0] == str(fake_venv / "bin" / "pip") and "open-webui" in cmd
-                (fake_venv / "bin" / "open-webui").write_text("#!/bin/sh\n", encoding="utf-8")
-
         try:
             ns2["OPENWEBUI_VENV_DIR"] = fake_venv
             ns2["LOCAL_LOG_DIR"] = fake_logs
+            ns2["LOCAL_UV_CACHE_DIR"] = fake_uv_cache
+            ns2["LOCAL_UV_PYTHON_DIR"] = fake_uv_py
+            ns2["LOCAL_PIP_CACHE_DIR"] = fake_pip_cache
+            ns2["CACHE_BUILD_IN_DRIVE"] = False
+
+            # Scenario 1 & 2: uv venv --python 3.12 --seed succeeds, uv pip install uses local NVMe cache then fails -> seeded pip fallback
+            calls = []
+            def _fake_seeded_fallback(cmd, log_path, cwd=None, env=None, label="Command"):
+                calls.append((label, list(cmd), dict(env or {})))
+                if label == "uv venv openwebui":
+                    assert "--python" in cmd and "3.12" in cmd and "--seed" in cmd, cmd
+                    assert env is not None and "UV_SYSTEM_PYTHON" not in env and env.get("UV_LINK_MODE") == "copy"
+                    (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
+                    (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+                    (fake_venv / "bin" / "pip").write_text("#!/bin/sh\n", encoding="utf-8")
+                elif label == "uv pip install open-webui":
+                    cache_idx = cmd.index("--cache-dir")
+                    cache_arg = cmd[cache_idx + 1]
+                    assert cache_arg == str(fake_uv_cache) and "MyDrive" not in cache_arg, cache_arg
+                    raise RuntimeError("simulated uv pip failure")
+                elif label == "venv pip install open-webui":
+                    cache_idx = cmd.index("--cache-dir")
+                    cache_arg = cmd[cache_idx + 1]
+                    assert cache_arg == str(fake_pip_cache) and "MyDrive" not in cache_arg, cache_arg
+                    assert cmd[0] == str(fake_venv / "bin" / "pip") and "open-webui" in cmd
+                    (fake_venv / "bin" / "open-webui").write_text("#!/bin/sh\n", encoding="utf-8")
+
             ns2["shutil"].which = lambda name: "/usr/bin/uv" if name == "uv" else old_which(name)
-            ns2["run_logged"] = _fake_run_logged
+            ns2["run_logged"] = _fake_seeded_fallback
+            ns2["subprocess"].run = lambda *a, **kw: type("R", (), {"returncode": 1, "stdout": ""})()
             with redirect_stdout(io.StringIO()):
                 ns2["ensure_openwebui"](fake_base)
-            assert [lbl for lbl, _ in calls] == [
+            assert [lbl for lbl, _, _ in calls] == [
                 "uv venv openwebui",
                 "uv pip install open-webui",
-                "python -m venv openwebui",
                 "venv pip install open-webui",
             ], calls
             assert (fake_venv / "bin" / "open-webui").exists()
 
-            # Verify post-install guard raises RuntimeSetupError if neither open-webui binary nor importable module exists
+            # Scenario 3: uv unavailable -> virtualenv fallback (never python -m venv) + local NVMe pip cache
+            shutil.rmtree(fake_venv, ignore_errors=True)
+            calls_ve = []
+            def _fake_virtualenv_fallback(cmd, log_path, cwd=None, env=None, label="Command"):
+                calls_ve.append((label, list(cmd)))
+                assert not ("-m" in cmd and "venv" in cmd), f"Must never invoke python -m venv: {cmd}"
+                if label == "virtualenv openwebui":
+                    assert "-m" in cmd and "virtualenv" in cmd, cmd
+                    (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
+                    (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+                    (fake_venv / "bin" / "pip").write_text("#!/bin/sh\n", encoding="utf-8")
+                elif label == "venv pip install open-webui":
+                    cache_idx = cmd.index("--cache-dir")
+                    assert cmd[cache_idx + 1] == str(fake_pip_cache)
+                    (fake_venv / "bin" / "open-webui").write_text("#!/bin/sh\n", encoding="utf-8")
+
+            ns2["shutil"].which = lambda name: None if name == "uv" else old_which(name)
+            ns2["run_logged"] = _fake_virtualenv_fallback
+            with redirect_stdout(io.StringIO()):
+                ns2["ensure_openwebui"](fake_base)
+            assert [lbl for lbl, _ in calls_ve] == [
+                "pip install virtualenv",
+                "virtualenv openwebui",
+                "venv pip install open-webui",
+            ], calls_ve
+            assert (fake_venv / "bin" / "open-webui").exists()
+
+            # Scenario 4: Post-install guard raises RuntimeSetupError pointing to openwebui_install.log
             (fake_venv / "bin" / "open-webui").unlink()
+            ns2["shutil"].which = lambda name: "/usr/bin/uv" if name == "uv" else old_which(name)
             ns2["run_logged"] = lambda cmd, log_path, cwd=None, env=None, label="Command": None
-            ns2["subprocess"].run = lambda *a, **kw: type("R", (), {"returncode": 1})()
+            ns2["subprocess"].run = lambda *a, **kw: type("R", (), {"returncode": 1, "stdout": ""})()
             failed_verify = False
             try:
                 with redirect_stdout(io.StringIO()):
@@ -887,6 +950,10 @@ def main():
         finally:
             ns2["OPENWEBUI_VENV_DIR"] = old_venv
             ns2["LOCAL_LOG_DIR"] = old_logs
+            ns2["LOCAL_UV_CACHE_DIR"] = old_uv_cache
+            ns2["LOCAL_UV_PYTHON_DIR"] = old_uv_py
+            ns2["LOCAL_PIP_CACHE_DIR"] = old_pip_cache
+            ns2["CACHE_BUILD_IN_DRIVE"] = old_cache_drive
             ns2["shutil"].which = old_which
             ns2["run_logged"] = old_run_logged
             ns2["subprocess"].run = old_sub_run

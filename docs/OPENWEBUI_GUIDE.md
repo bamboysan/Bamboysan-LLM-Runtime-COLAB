@@ -12,7 +12,7 @@
    - **`Dual Mode (API Tunnel + Open WebUI)`** -- Simultaneous public Web UI + external OpenAI-compatible API endpoint (`:11435`) on two independent tunnels.
 3. Run **Cell 2** and open the generated `Web UI URL`.
 
-First-time installation sets up an isolated Python virtual environment at `/content/openwebui_venv` (preferring `uv` with automatic `python -m venv` + `pip` fallback) so `open-webui` never conflicts with Colab's preinstalled global packages (`aiohttp`, `pydantic`, `fastapi`, `torch`). When `CACHE_BUILD_IN_DRIVE = True`, downloaded wheels are cached under `AI_LLM_Workspace/service_cache/` (`uv_cache` / `pip_cache`) so subsequent Colab sessions start much faster.
+First-time installation sets up an isolated **Python 3.12** virtual environment at `/content/openwebui_venv` managed by `uv` (`--python 3.12 --seed`) strictly on Colab's local NVMe (`/content/uv_cache`, `/content/uv_python`, `/content/pip_cache`). This keeps Open WebUI completely immune to Colab host Python 3.13 upgrades, Google Drive FUSE POSIX lock errors, `UV_SYSTEM_PYTHON` warnings, and missing Ubuntu `ensurepip` packages (falling back cleanly to seeded `pip` or `virtualenv`, never `python -m venv`). When `CACHE_BUILD_IN_DRIVE = True`, the local NVMe wheel cache is optionally synced as a compressed archive at `AI_LLM_Workspace/service_cache/openwebui_uv_cache.tar.zst` so subsequent Colab sessions start much faster.
 
 ---
 

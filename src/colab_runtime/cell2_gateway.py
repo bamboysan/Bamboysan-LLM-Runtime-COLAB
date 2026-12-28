@@ -44,7 +44,7 @@ ALLOW_PUBLIC_REGISTRATION = False #@param {type:"boolean"}
 
 #@markdown ---
 #@markdown ### 5. Caching, Backup & Lifecycle
-#@markdown - `CACHE_BUILD_IN_DRIVE`: Caches Open WebUI isolated venv package wheels in Drive for faster startups in future sessions.
+#@markdown - `CACHE_BUILD_IN_DRIVE`: Syncs the local NVMe Open WebUI wheel cache archive (`service_cache/openwebui_uv_cache.tar.zst`) with Google Drive for faster startups without Drive FUSE locking.
 #@markdown - `SYNC_INTERVAL_SEC`: Interval between 2-generation Open WebUI SQLite online backups to Google Drive.
 #@markdown - `UNLOAD_VRAM_ON_SWITCH`: Unloads active Ollama models from VRAM when switching services.
 #@markdown - `STOP_ALL_SERVICES_ONLY`: Stops all running services and tunnels (leaving Ollama on standby).
@@ -80,6 +80,10 @@ SERVICE_PID_FILE = Path("/content/active_service_pids.json")
 LOCAL_LOG_DIR = Path("/content/runtime_logs")
 LOCAL_OPENWEBUI_DIR = Path("/content/openwebui_data")
 OPENWEBUI_VENV_DIR = Path("/content/openwebui_venv")
+OPENWEBUI_PYTHON_VERSION = "3.12"
+LOCAL_UV_CACHE_DIR = Path("/content/uv_cache")
+LOCAL_UV_PYTHON_DIR = Path("/content/uv_python")
+LOCAL_PIP_CACHE_DIR = Path("/content/pip_cache")
 GATEWAY_SCRIPT = Path("/content/ollama_gateway.py")
 GATEWAY_PORT = 11435
 GATEWAY_API = f"http://127.0.0.1:{GATEWAY_PORT}"
@@ -1608,57 +1612,105 @@ def resolve_openwebui_command(venv_dir=None):
     return [str(vdir / "bin" / "python"), "-m", "open_webui", "serve", "--host", "127.0.0.1", "--port", str(OPENWEBUI_PORT)]
 
 
+def build_uv_env(base_env=None):
+    """Builds a local-NVMe environment for uv/pip free of Colab UV_SYSTEM_PYTHON and Drive FUSE locks."""
+    env = dict(os.environ if base_env is None else base_env)
+    env.pop("UV_SYSTEM_PYTHON", None)
+    env.pop("PIP_REQUIRE_VIRTUALENV", None)
+    env["UV_CACHE_DIR"] = str(LOCAL_UV_CACHE_DIR)
+    env["UV_PYTHON_INSTALL_DIR"] = str(LOCAL_UV_PYTHON_DIR)
+    env["UV_LINK_MODE"] = "copy"
+    return env
+
+
+def _venv_python_version_matches(venv_py, target_version=None):
+    """Returns True if venv_py exists and reports the expected major.minor Python version."""
+    target = str(target_version or OPENWEBUI_PYTHON_VERSION).strip()
+    if not Path(venv_py).exists():
+        return False
+    try:
+        res = subprocess.run(
+            [str(venv_py), "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
+            capture_output=True, text=True, timeout=10
+        )
+        return res.returncode == 0 and res.stdout.strip() == target
+    except Exception:
+        return False
+
+
 def ensure_openwebui(base_dir):
-    """Installs open-webui strictly inside isolated OPENWEBUI_VENV_DIR (preferring uv, falling back to stdlib venv)."""
+    """
+    Installs open-webui strictly inside an isolated Python 3.12 venv on local NVMe using uv (--seed).
+    Avoids Google Drive FUSE POSIX lock errors, Colab host Python 3.13 incompatibility, UV_SYSTEM_PYTHON
+    warnings, and Ubuntu's missing ensurepip/python3-venv package.
+    """
     ow_bin = OPENWEBUI_VENV_DIR / "bin" / "open-webui"
     venv_py = OPENWEBUI_VENV_DIR / "bin" / "python"
-    if ow_bin.exists():
-        log("OK", f"Open WebUI already installed in isolated venv ({OPENWEBUI_VENV_DIR}).")
+    if ow_bin.exists() and _venv_python_version_matches(venv_py, OPENWEBUI_PYTHON_VERSION):
+        log("OK", f"Open WebUI already installed in isolated Python {OPENWEBUI_PYTHON_VERSION} venv ({OPENWEBUI_VENV_DIR}).")
         return
 
     LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
+    LOCAL_UV_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    LOCAL_UV_PYTHON_DIR.mkdir(parents=True, exist_ok=True)
+    LOCAL_PIP_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     install_log = LOCAL_LOG_DIR / "openwebui_install.log"
-    cache_root = base_dir / "service_cache" if CACHE_BUILD_IN_DRIVE else None
-    uv_cache = (cache_root / "uv_cache") if cache_root else None
-    pip_cache = (cache_root / "pip_cache") if cache_root else None
-    if uv_cache:
-        uv_cache.mkdir(parents=True, exist_ok=True)
-    if pip_cache:
-        pip_cache.mkdir(parents=True, exist_ok=True)
+    uv_env = build_uv_env()
 
-    log("INFO", f"Setting up isolated Open WebUI venv at {OPENWEBUI_VENV_DIR} (keeps Colab global packages clean) ...")
+    drive_cache_archive = (Path(base_dir) / "service_cache" / "openwebui_uv_cache.tar.zst") if CACHE_BUILD_IN_DRIVE else None
+    if drive_cache_archive and not any(LOCAL_UV_CACHE_DIR.iterdir()) and verify_zst_archive(drive_cache_archive):
+        log("INFO", f"Restoring Open WebUI wheel cache from Drive ({drive_cache_archive.name}) to local NVMe ...")
+        subprocess.run(
+            ["tar", "-I", "zstd", "-xf", str(drive_cache_archive), "-C", str(LOCAL_UV_CACHE_DIR)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
+        )
+
+    log("INFO", f"Setting up isolated Python {OPENWEBUI_PYTHON_VERSION} Open WebUI venv at {OPENWEBUI_VENV_DIR} (keeps Colab global packages clean) ...")
     uv_bin = shutil.which("uv")
     if not uv_bin:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "uv"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-q", "uv"],
+            env=uv_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
+        )
         uv_bin = shutil.which("uv")
 
     installed_via_uv = False
     if uv_bin:
         try:
-            if not venv_py.exists():
-                run_logged([uv_bin, "venv", str(OPENWEBUI_VENV_DIR)], install_log, label="uv venv openwebui")
-            uv_cmd = [uv_bin, "pip", "install", "--python", str(venv_py)]
-            if uv_cache:
-                uv_cmd.extend(["--cache-dir", str(uv_cache)])
-            uv_cmd.append("open-webui")
-            log("INFO", "Installing open-webui into isolated venv via uv ...")
-            run_logged(uv_cmd, install_log, label="uv pip install open-webui")
+            if not _venv_python_version_matches(venv_py, OPENWEBUI_PYTHON_VERSION):
+                shutil.rmtree(OPENWEBUI_VENV_DIR, ignore_errors=True)
+                run_logged(
+                    [uv_bin, "venv", "--python", OPENWEBUI_PYTHON_VERSION, "--seed", str(OPENWEBUI_VENV_DIR)],
+                    install_log, env=uv_env, label="uv venv openwebui"
+                )
+            uv_cmd = [
+                uv_bin, "pip", "install",
+                "--python", str(venv_py),
+                "--cache-dir", str(LOCAL_UV_CACHE_DIR),
+                "open-webui"
+            ]
+            log("INFO", f"Installing open-webui into isolated Python {OPENWEBUI_PYTHON_VERSION} venv via uv (local NVMe cache) ...")
+            run_logged(uv_cmd, install_log, env=uv_env, label="uv pip install open-webui")
             installed_via_uv = True
         except Exception as e:
-            log("WARN", f"uv isolated install failed ({e}); falling back to python -m venv + pip ...")
+            log("WARN", f"uv isolated install failed ({e}); falling back to seeded venv pip / virtualenv ...")
 
     if not installed_via_uv:
         venv_pip = OPENWEBUI_VENV_DIR / "bin" / "pip"
-        if not venv_py.exists() or not venv_pip.exists():
+        if not (venv_py.exists() and venv_pip.exists()):
             shutil.rmtree(OPENWEBUI_VENV_DIR, ignore_errors=True)
-            run_logged([sys.executable, "-m", "venv", str(OPENWEBUI_VENV_DIR)], install_log, label="python -m venv openwebui")
-        pip_cmd = [str(venv_pip), "install", "-q"]
-        if pip_cache:
-            pip_cmd.extend(["--cache-dir", str(pip_cache)])
-        pip_cmd.append("open-webui")
-        log("INFO", "Installing open-webui into isolated venv via pip ...")
-        run_logged(pip_cmd, install_log, label="venv pip install open-webui")
+            log("INFO", "Creating isolated venv via virtualenv (avoids missing Ubuntu ensurepip) ...")
+            run_logged(
+                [sys.executable, "-m", "pip", "install", "-q", "virtualenv"],
+                install_log, env=uv_env, label="pip install virtualenv"
+            )
+            run_logged(
+                [sys.executable, "-m", "virtualenv", "-q", str(OPENWEBUI_VENV_DIR)],
+                install_log, env=uv_env, label="virtualenv openwebui"
+            )
+        pip_cmd = [str(venv_pip), "install", "-q", "--cache-dir", str(LOCAL_PIP_CACHE_DIR), "open-webui"]
+        log("INFO", "Installing open-webui into isolated venv via pip (local NVMe cache) ...")
+        run_logged(pip_cmd, install_log, env=uv_env, label="venv pip install open-webui")
 
     verified = ow_bin.exists() or (
         venv_py.exists()
@@ -1675,7 +1727,26 @@ def ensure_openwebui(base_dir):
             [f"Inspect full install log at {install_log}.", "Re-run Cell 2."]
         )
 
-    log("OK", f"Open WebUI ready in isolated venv ({OPENWEBUI_VENV_DIR}).")
+    if drive_cache_archive and installed_via_uv and LOCAL_UV_CACHE_DIR.exists() and any(LOCAL_UV_CACHE_DIR.iterdir()):
+        local_tmp = Path("/content/openwebui_uv_cache.tmp.tar.zst")
+        drive_tmp = drive_cache_archive.with_suffix(".tmp")
+        try:
+            drive_cache_archive.parent.mkdir(parents=True, exist_ok=True)
+            res = subprocess.run(
+                ["tar", "-I", "zstd -1 -T0", "-cf", str(local_tmp), "-C", str(LOCAL_UV_CACHE_DIR), "."],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            if res.returncode == 0 and local_tmp.exists() and local_tmp.stat().st_size > 0:
+                shutil.copyfile(local_tmp, drive_tmp)
+                drive_tmp.replace(drive_cache_archive)
+                log("OK", f"Open WebUI wheel cache archive saved to Drive ({drive_cache_archive.name}).")
+        except Exception as e:
+            drive_tmp.unlink(missing_ok=True)
+            log("WARN", f"Skipping Drive wheel cache sync (non-fatal): {e}")
+        finally:
+            local_tmp.unlink(missing_ok=True)
+
+    log("OK", f"Open WebUI ready in isolated Python {OPENWEBUI_PYTHON_VERSION} venv ({OPENWEBUI_VENV_DIR}).")
 
 
 def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
@@ -1713,7 +1784,9 @@ def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
         secret_key = secrets.token_hex(32)
         secret_file.write_text(secret_key + "\n", encoding="utf-8")
 
-    ow_env = os.environ.copy()
+    ow_env = build_uv_env()
+    venv_bin_dir = str(OPENWEBUI_VENV_DIR / "bin")
+    ow_env["PATH"] = f"{venv_bin_dir}:{ow_env.get('PATH', '')}" if ow_env.get("PATH") else venv_bin_dir
     ow_env.update(build_openwebui_env(
         LOCAL_OPENWEBUI_DIR, secret_key,
         gateway_api_key=gateway_api_key,

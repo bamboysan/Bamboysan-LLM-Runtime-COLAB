@@ -177,7 +177,7 @@ AI_LLM_Workspace/
 |-- models/               # Used only when STORE_MODELS_IN_DRIVE is enabled
 |-- openwebui_data/       # Persistent WEBUI_SECRET_KEY & 2-gen SQLite backups (openwebui_backup*.tar.zst)
 |-- security/             # Persisted API Gateway keys (gateway_api_keys.json)
-|-- service_cache/        # Open WebUI isolated venv wheel cache (uv_cache / pip_cache)
+|-- service_cache/        # Compressed Open WebUI wheel cache archive (openwebui_uv_cache.tar.zst)
 ```
 
 Live runtime logs (`ollama_server.log`, `gateway_access.log`, `gateway_server.log`, `openwebui_server.log`, `cloudflared_*.log`, `localhost_run_*.log`, `runtime_heartbeat.log`) are written to local NVMe (`/content/runtime_logs/`) to avoid Google Drive FUSE I/O latency and are inspected automatically by Cell 3.
