@@ -4,6 +4,7 @@ __pycache__/
 *.tmp
 .ipynb_checkpoints/
 .env
+secret_key.txt
 security_keys.json
 gateway_api_keys.json
 admin_credentials.json

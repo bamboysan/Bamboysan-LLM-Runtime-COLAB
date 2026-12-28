@@ -5,13 +5,16 @@ body:
   - type: dropdown
     id: cell
     attributes:
-      label: Affected Cell
+      label: Affected Component
       options:
         - Cell 1 - Ollama Engine & Model Manager
         - Cell 2 - Service Gateway (URL Tunnel)
+        - Cell 2 - Service Gateway (Open WebUI)
         - Cell 2 - Service Gateway (LibreChat Web UI)
+        - Cell 2 - Service Gateway (Dual Mode)
         - Cell 3 - Telemetry, Benchmark & Diagnostics
-        - Documentation / CI
+        - Bundler / Validation / CI (src/ & scripts/)
+        - Documentation
     validations:
       required: true
   - type: input

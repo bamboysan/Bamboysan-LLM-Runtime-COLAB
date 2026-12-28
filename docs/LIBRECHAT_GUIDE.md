@@ -1,6 +1,15 @@
 # LibreChat Operations Guide
 
-When `SELECT_SERVICE = "LibreChat Web UI"` is active in Cell 2, **Bamboysan LLM Runtime COLAB** provisions MongoDB locally, builds or restores LibreChat from Drive cache, wires your local Ollama endpoint automatically, and synchronizes all chat data to Google Drive.
+When `SELECT_SERVICE` is set to **`LibreChat Web UI (Enterprise + MongoDB)`** or **`Dual Mode (API Tunnel + LibreChat)`** in Cell 2, **Bamboysan LLM Runtime COLAB** provisions MongoDB locally, builds or restores LibreChat from Google Drive cache, routes all inference through the unified local **API Gateway (`http://127.0.0.1:11435/v1/`)**, and synchronizes chat data and exports to Google Drive.
+
+---
+
+## Unified Gateway Routing & `THINKING_MODE`
+
+LibreChat's `librechat.yaml` connects to `http://127.0.0.1:11435/v1/` using the active Gateway API key rather than bypassing directly to Ollama (`11434`):
+
+- Cell 1's **`THINKING_MODE`** (`Auto (Model Default)`, `Thinking ON (Full Reasoning)`, or `Thinking OFF (Fast Direct)`) applies automatically to LibreChat chats, with 3-stage HTTP `400` fallback for non-thinking models.
+- All token counts, latencies, and error breakdowns (`4xx`/`5xx`/`499`) are captured in `logs/gateway_usage.json` and visible in **Cell 3**.
 
 ---
 
