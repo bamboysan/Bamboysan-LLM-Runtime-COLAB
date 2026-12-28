@@ -36,7 +36,7 @@ flowchart LR
     browser["Web Browser"] --> ui_tun["Cloudflare / localhost.run / Ngrok Tunnel (Web UI)"]
 
     api_tun --> gw["API Gateway :11435 (Auth + RateLimit + Thinking + Metrics)"]
-    ui_tun --> ow["Open WebUI :8080 (Chat + Thinking UI)"]
+    ui_tun --> ow["Open WebUI :3000 (Chat + Thinking UI)"]
 
     ow --> gw
     gw --> ollama["Ollama Engine :11434 (FlashAttn + q8_0 KV + Auto-VRAM)"]
@@ -119,8 +119,8 @@ Explicit client values (`think`, `reasoning_effort`, or `chat_template_kwargs.en
 | Mode | Exposed Services | Backend Routing |
 | :--- | :--- | :--- |
 | `URL Tunnel (API Only)` (default) | Authenticated OpenAI + Ollama API (`:11435`) | `:11435 -> Ollama :11434` |
-| `Open WebUI (Chat + Thinking UI)` | Open WebUI (`:8080`, isolated venv, `ENABLE_PERSISTENT_CONFIG=false`, `ENABLE_INITIAL_ADMIN_SIGNUP=true`) with native `<think>` UI & SQLite backups | `:8080 -> :11435 (webui-internal) -> :11434` |
-| `Dual Mode (API Tunnel + Open WebUI)` | Simultaneous API Tunnel (`:11435`) + Open WebUI (`:8080`, rate-limit-exempt internal key) | External keys & `webui-internal` via `:11435 -> :11434` |
+| `Open WebUI (Chat + Thinking UI)` | Open WebUI (`:3000`, isolated Python 3.12 venv, `ENABLE_PERSISTENT_CONFIG=false`, `ENABLE_INITIAL_ADMIN_SIGNUP=true`) with native `<think>` UI & SQLite backups | `:3000 -> :11435 (webui-internal) -> :11434` |
+| `Dual Mode (API Tunnel + Open WebUI)` | Simultaneous API Tunnel (`:11435`) + Open WebUI (`:3000`, rate-limit-exempt internal key) | External keys & `webui-internal` via `:11435 -> :11434` |
 
 ### Public Tunnel Providers (`TUNNEL_METHOD` in Cell 2)
 

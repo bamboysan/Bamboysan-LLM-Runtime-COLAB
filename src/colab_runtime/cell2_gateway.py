@@ -4,8 +4,8 @@
 #@markdown ---
 #@markdown ### 1. Service Selection
 #@markdown - `URL Tunnel (API Only)`: Public HTTPS endpoint to the authenticated API Gateway (OpenAI-compatible `/v1` and native Ollama API).
-#@markdown - `Open WebUI (Chat + Thinking UI)`: Lightweight chat UI on port `8080` (isolated Python venv) with collapsible `<think>` reasoning bubbles and 2-generation Drive SQLite backups.
-#@markdown - `Dual Mode (API Tunnel + Open WebUI)`: Runs BOTH an external API Tunnel (`:11435`) and Open WebUI (`:8080`) simultaneously on independent public tunnels.
+#@markdown - `Open WebUI (Chat + Thinking UI)`: Lightweight chat UI on port `3000` (isolated Python 3.12 venv) with collapsible `<think>` reasoning bubbles and 2-generation Drive SQLite backups.
+#@markdown - `Dual Mode (API Tunnel + Open WebUI)`: Runs BOTH an external API Tunnel (`:11435`) and Open WebUI (`:3000`) simultaneously on independent public tunnels.
 SELECT_SERVICE = "URL Tunnel (API Only)" #@param ["URL Tunnel (API Only)", "Open WebUI (Chat + Thinking UI)", "Dual Mode (API Tunnel + Open WebUI)"]
 
 #@markdown ---
@@ -87,7 +87,7 @@ LOCAL_PIP_CACHE_DIR = Path("/content/pip_cache")
 GATEWAY_SCRIPT = Path("/content/ollama_gateway.py")
 GATEWAY_PORT = 11435
 GATEWAY_API = f"http://127.0.0.1:{GATEWAY_PORT}"
-OPENWEBUI_PORT = 8080
+OPENWEBUI_PORT = 3000
 VALID_HEALTH_CODES = (200, 204, 301, 302, 401)
 RESERVED_CF_SUBDOMAINS = {"api", "www", "argotunnel", "update", "dash", "developers"}
 RESERVED_LHR_SUBDOMAINS = {"admin", "www", "docs", "status", "twitter"}
@@ -416,19 +416,31 @@ def run_logged(cmd, log_path, cwd=None, env=None, label="Command"):
         )
 
 
-def wait_for_local_port(port, timeout=60, path="/", proc=None):
+def wait_for_local_port(port, timeout=60, path="/", proc=None, ok_codes=(200,), expected_text=None):
+    """Waits until a local HTTP service responds with an allowed status (default 200 only) and optional body match."""
     url = f"http://127.0.0.1:{port}{path}"
+    allowed = tuple(ok_codes or (200,))
     deadline = time.time() + timeout
     while time.time() < deadline:
         if proc is not None and proc.poll() is not None:
             return False
         try:
             with urllib.request.urlopen(url, timeout=3) as resp:
-                if resp.status < 500:
-                    return True
+                code = resp.status
+                body = resp.read(65536).decode("utf-8", errors="ignore") if expected_text is not None else ""
+                if code in allowed and (expected_text is None or expected_text in body):
+                    if proc is None or proc.poll() is None:
+                        return True
         except urllib.error.HTTPError as e:
-            if e.code < 500:
-                return True
+            body = ""
+            try:
+                if expected_text is not None:
+                    body = e.read(65536).decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+            if e.code in allowed and (expected_text is None or expected_text in body):
+                if proc is None or proc.poll() is None:
+                    return True
         except Exception:
             pass
         time.sleep(1)
@@ -1551,7 +1563,7 @@ def launch_api_gateway(state, logs_dir, expose_public_api=True):
     with open(gw_log, "a") as lf:
         proc = subprocess.Popen([sys.executable, str(GATEWAY_SCRIPT)], stdout=lf, stderr=subprocess.STDOUT,
                                 env=env, start_new_session=True)
-    if not wait_for_local_port(GATEWAY_PORT, timeout=30, path="/healthz", proc=proc):
+    if not wait_for_local_port(GATEWAY_PORT, timeout=30, path="/healthz", proc=proc, ok_codes=(200,), expected_text='"ok"') or proc.poll() is not None:
         print(tail_file(gw_log))
         raise RuntimeSetupError(
             "API Gateway Failed to Start",
@@ -1750,8 +1762,14 @@ def ensure_openwebui(base_dir):
 
 
 def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
-    """Launches Open WebUI from isolated OPENWEBUI_VENV_DIR on port 8080 wired through API Gateway :11435."""
+    """Launches Open WebUI from isolated OPENWEBUI_VENV_DIR on port 3000 wired through API Gateway :11435."""
     ensure_system_tools("zstd", "curl")
+    if port_listening(OPENWEBUI_PORT):
+        raise RuntimeSetupError(
+            f"Port {OPENWEBUI_PORT} Already In Use",
+            f"Another process is already listening on 127.0.0.1:{OPENWEBUI_PORT} before Open WebUI started.",
+            ["Run Cell 2 with STOP_ALL_SERVICES_ONLY = True or restart the Colab runtime to clear the port."]
+        )
     base_dir = Path(state["drive_workspace"])
     ow_drive_dir = base_dir / "openwebui_data"
     ow_drive_dir.mkdir(parents=True, exist_ok=True)
@@ -1802,11 +1820,11 @@ def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
     with open(ow_log, "a") as lf:
         proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=ow_env, start_new_session=True)
 
-    if not wait_for_local_port(OPENWEBUI_PORT, timeout=180, path="/health", proc=proc):
+    if not wait_for_local_port(OPENWEBUI_PORT, timeout=180, path="/health", proc=proc, ok_codes=(200,), expected_text="true") or proc.poll() is not None:
         print(tail_file(ow_log, 30))
         raise RuntimeSetupError(
             "Open WebUI Failed to Start",
-            f"Open WebUI did not respond on port {OPENWEBUI_PORT} within 180 seconds.",
+            f"Open WebUI did not pass /health verification on port {OPENWEBUI_PORT} within 180 seconds.",
             [f"Inspect log at {ow_log}.", "Re-run Cell 2."]
         )
 

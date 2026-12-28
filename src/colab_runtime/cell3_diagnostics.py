@@ -33,7 +33,7 @@ from pathlib import Path
 APP_NAME = "Bamboysan LLM Runtime COLAB"
 OLLAMA_API = "http://127.0.0.1:11434"
 GATEWAY_API = "http://127.0.0.1:11435"
-OPENWEBUI_API = "http://127.0.0.1:8080"
+OPENWEBUI_API = "http://127.0.0.1:3000"
 STATE_FILE = Path("/content/ollama_workspace_state.json")
 LOCAL_LOG_DIR = Path("/content/runtime_logs")
 VALID_HEALTH_CODES = (200, 204, 301, 302, 401)
@@ -410,7 +410,7 @@ def run_telemetry():
         ("Thinking mode", active_thinking),
         ("Ollama / Installed models", f"{state.get('ollama_version', '-')} | {len(installed)} model(s)"),
         ("API Gateway (port 11435)", (f"ONLINE (limit {gw_health.get('rate_limit_rpm', 0)} rpm)", "ok") if gw_health else ("INACTIVE", "info")),
-        ("Open WebUI (port 8080)", ("ONLINE", "ok") if ow_up else ("INACTIVE", "info"))
+        ("Open WebUI (port 3000)", ("ONLINE", "ok") if ow_up else ("INACTIVE", "info"))
     ]
     if active_svc.get("dual_mode"):
         svc_rows.append(("Active mode", ("DUAL MODE (API + Open WebUI)", "ok")))

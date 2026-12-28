@@ -147,6 +147,7 @@ def main():
     assert ns1["DEFAULT_CONTEXT_LENGTH"] == "Auto (Fit VRAM)"
     assert ns1["resolve_fixed_context"]() == "auto"
     assert ns1["KV_CACHE_TYPE"] == "q8_0"
+    assert ns1["PRELOAD_MODEL_TO_VRAM"] is False
     assert ns1["PARAMETER_MODE"] == "Model Default (Native)"
     assert ns1["THINKING_MODE"] == "Auto (Model Default)"
     assert ns1["resolve_thinking_mode"]() == "Auto (Model Default)"
@@ -816,11 +817,53 @@ def main():
     assert ow_env_open["ENABLE_INITIAL_ADMIN_SIGNUP"] == "true"
     assert ow_env_open["ENABLE_SIGNUP"] == "true"
 
+    assert ns2["OPENWEBUI_PORT"] == 3000 and ns2["OPENWEBUI_PORT"] != 8080
     assert ns2["OPENWEBUI_VENV_DIR"] == Path("/content/openwebui_venv")
     assert ns2["OPENWEBUI_PYTHON_VERSION"] == "3.12"
     assert ns2["LOCAL_UV_CACHE_DIR"].as_posix().startswith("/content/") and "/drive/" not in ns2["LOCAL_UV_CACHE_DIR"].as_posix()
     assert ns2["LOCAL_UV_PYTHON_DIR"].as_posix().startswith("/content/") and "/drive/" not in ns2["LOCAL_UV_PYTHON_DIR"].as_posix()
     assert ns2["LOCAL_PIP_CACHE_DIR"].as_posix().startswith("/content/") and "/drive/" not in ns2["LOCAL_PIP_CACHE_DIR"].as_posix()
+
+    # wait_for_local_port() must REJECT HTTP 404, mismatched expected_text, and dead proc; ACCEPT 200 + expected_text + live proc
+    old_u2 = ns2["urllib"].request.urlopen
+    old_sleep2 = ns2["time"].sleep
+    ns2["time"].sleep = lambda _s: None
+    live_proc = type("LiveP", (), {"poll": lambda self: None})()
+    dead_proc = type("DeadP", (), {"poll": lambda self: 1})()
+
+    class _FakeResp:
+        def __init__(self, status, body):
+            self.status = status
+            self._body = body
+        def read(self, n=-1):
+            return self._body
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    try:
+        # 1) HTTP 404 from alien service (e.g. Colab backend) MUST be rejected
+        def _urlopen_404(url, timeout=3):
+            raise ns2["urllib"].error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b"not found"))
+        ns2["urllib"].request.urlopen = _urlopen_404
+        assert ns2["wait_for_local_port"](3000, timeout=0.05, path="/health", proc=live_proc, ok_codes=(200,), expected_text="true") is False
+
+        # 2) HTTP 200 without expected_text MUST be rejected
+        ns2["urllib"].request.urlopen = lambda url, timeout=3: _FakeResp(200, b'{"status": false}')
+        assert ns2["wait_for_local_port"](3000, timeout=0.05, path="/health", proc=live_proc, ok_codes=(200,), expected_text="true") is False
+
+        # 3) HTTP 200 with expected_text but dead proc MUST be rejected
+        ns2["urllib"].request.urlopen = lambda url, timeout=3: _FakeResp(200, b'{"status": true}')
+        assert ns2["wait_for_local_port"](3000, timeout=0.05, path="/health", proc=dead_proc, ok_codes=(200,), expected_text="true") is False
+
+        # 4) HTTP 200 with expected_text AND live proc MUST succeed
+        assert ns2["wait_for_local_port"](3000, timeout=1, path="/health", proc=live_proc, ok_codes=(200,), expected_text="true") is True
+    finally:
+        ns2["urllib"].request.urlopen = old_u2
+        ns2["time"].sleep = old_sleep2
+
+    assert "if port_listening(OPENWEBUI_PORT):" in c2
 
     # build_uv_env strips UV_SYSTEM_PYTHON / PIP_REQUIRE_VIRTUALENV and keeps caches strictly on local NVMe
     uv_env = ns2["build_uv_env"]({"PATH": "/usr/bin", "UV_SYSTEM_PYTHON": "1", "PIP_REQUIRE_VIRTUALENV": "1"})
@@ -1162,7 +1205,7 @@ def main():
         p = Path(td) / "sample.log"
         p.write_text("\n".join(f"line {i}" for i in range(50)), encoding="utf-8")
         assert len(ns3["read_tail"](p, 10).splitlines()) == 10
-    assert ns3["OPENWEBUI_API"] == "http://127.0.0.1:8080"
+    assert ns3["OPENWEBUI_API"] == "http://127.0.0.1:3000"
     assert "openwebui_backup_status.json" in c3 and "openwebui_server.log" in c3
     assert '"webui-internal"' in c3
     print("[PASS] Cell 3 unit tests passed")
