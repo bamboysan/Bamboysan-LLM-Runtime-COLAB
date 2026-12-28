@@ -12,24 +12,26 @@
    - **`Dual Mode (API Tunnel + Open WebUI)`** -- Simultaneous public Web UI + external OpenAI-compatible API endpoint (`:11435`) on two independent tunnels.
 3. Run **Cell 2** and open the generated `Web UI URL`.
 
-First-time installation downloads the `open-webui` Python package (about 1-2 minutes). When `CACHE_BUILD_IN_DRIVE = True`, pip wheels are cached in `AI_LLM_Workspace/service_cache/pip_cache/` so subsequent Colab sessions start much faster.
+First-time installation sets up an isolated Python virtual environment at `/content/openwebui_venv` (preferring `uv` with automatic `python -m venv` + `pip` fallback) so `open-webui` never conflicts with Colab's preinstalled global packages (`aiohttp`, `pydantic`, `fastapi`, `torch`). When `CACHE_BUILD_IN_DRIVE = True`, downloaded wheels are cached under `AI_LLM_Workspace/service_cache/` (`uv_cache` / `pip_cache`) so subsequent Colab sessions start much faster.
 
 ---
 
-## Unified Gateway Routing & `THINKING_MODE`
+## Unified Gateway Routing, `ENABLE_PERSISTENT_CONFIG=false` & `THINKING_MODE`
 
 Open WebUI is wired strictly through the local **API Gateway** (`http://127.0.0.1:11435/v1`) rather than directly to Ollama (`11434`):
 
 - `ENABLE_OPENAI_API=true`
 - `OPENAI_API_BASE_URL=http://127.0.0.1:11435/v1`
-- `OPENAI_API_KEY=<active gateway key>`
+- `OPENAI_API_KEY=<per-session internal gateway key>`
+- `ENABLE_PERSISTENT_CONFIG=false` (prevents `webui.db` restored from Google Drive from caching stale API keys, `WEBUI_NAME`, or `ENABLE_SIGNUP` across sessions)
 - `ENABLE_OLLAMA_API=false` and `OLLAMA_BASE_URL=""` (prevents duplicate model listings and ensures no request bypasses the gateway)
 
-Because all chat traffic flows through port `11435`:
+Because all chat traffic flows through port `11435` using a dedicated per-session `GATEWAY_INTERNAL_KEY`:
 
 - Cell 1's **`THINKING_MODE`** (`Auto (Model Default)`, `Thinking ON (Full Reasoning)`, or `Thinking OFF (Fast Direct)`) applies automatically to every Open WebUI conversation, with 3-stage HTTP `400` fallback for non-thinking models.
+- Web UI traffic is **exempt from `RATE_LIMIT_RPM`** and never steals quota from external IDE/coding agents in Dual Mode.
+- Usage, latencies, and categorized error metrics (`4xx`/`5xx`/`499`) are tracked cleanly under `"webui-internal"` in `logs/gateway_usage.json` and displayed alongside external keys in **Cell 3**.
 - Reasoning tokens (`reasoning_content` / `<think>...</think>`) stream untouched through the gateway and render natively inside Open WebUI's collapsible reasoning panel.
-- Token counts, latencies, and categorized error metrics (`4xx`/`5xx`/`499`) are recorded in `logs/gateway_usage.json` and displayed in **Cell 3**.
 
 ---
 

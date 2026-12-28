@@ -5,6 +5,7 @@ import ast
 import collections
 import datetime
 import hashlib
+import hmac
 import importlib.util
 import io
 import json
@@ -107,10 +108,16 @@ def main():
     ast.parse(ns2["GATEWAY_CODE"])
     print("[PASS] Python AST syntax valid for Cell 1, Cell 2, Cell 3, and GATEWAY_CODE")
 
-    # 5. Colab #@param syntax checks
+    # 5. Colab #@param syntax & beginner-first UX layout checks
     validate_colab_params(c1, "Cell 1")
     validate_colab_params(c2, "Cell 2")
     validate_colab_params(c3, "Cell 3")
+    assert c1.index("### 1. Models & Quick Setup") < c1.index("DOWNLOAD_MODELS =") < c1.index("### 2. Performance & Reasoning Mode")
+    assert c1.index("### 2. Performance & Reasoning Mode") < c1.index("### 3. Custom Sampling Parameters") < c1.index("### 4. Storage, Server & Advanced Options")
+    assert c1.index("DOWNLOAD_MODELS =") < c1.index("DRIVE_WORKSPACE =")
+    assert c2.index("### 4. Shared Web UI Settings (Open WebUI & LibreChat)") < c2.index("APP_TITLE =") < c2.index("### 5. LibreChat-Only Settings (Ignored by Open WebUI)")
+    assert c2.index("### 5. LibreChat-Only Settings (Ignored by Open WebUI)") < c2.index("LIBRECHAT_ADMIN_NAME =") < c2.index("### 6. Caching, Synchronization & Lifecycle")
+    print("[PASS] Beginner-first form UX ordering verified for Cell 1 and Cell 2")
 
     # 6. Cell 1 unit tests (PARAMETER_MODE, THINKING_MODE, hybrid KV cache, Auto Fit VRAM)
     assert ns1["DOWNLOAD_MODELS"] == "" and ns1["HF_TOKEN_INPUT"] == "" and ns1["MODEL_ALIAS"] == "" and ns1["REMOVE_OLLAMA_MODELS"] == ""
@@ -773,12 +780,26 @@ def main():
     assert ns2["resolve_dual_tunnel_methods"]("Cloudflare Named Tunnel (Custom Domain)") == ("Cloudflare Named Tunnel (Custom Domain)", "TryCloudflare (Free, No Token)")
     assert ns2["resolve_dual_tunnel_methods"]("Ngrok (Auth Token Required)") == ("Ngrok (Auth Token Required)", "TryCloudflare (Free, No Token)")
 
-    # Bug #1: Both Open WebUI & LibreChat strictly route through API Gateway :11435 (NEVER :11434)
-    ow_env = ns2["build_openwebui_env"]("/content/ow", "sec-123", gateway_api_key="sk-gwkey999")
+    # Bug #1 + Fix #1 + Fix #3: Open WebUI & LibreChat route through :11435, disable persistent config, and isolate venv
+    ow_env = ns2["build_openwebui_env"]("/content/ow", "sec-123", gateway_api_key="sk-internal-999")
     assert ow_env["OPENAI_API_BASE_URL"] == "http://127.0.0.1:11435/v1"
-    assert ow_env["OPENAI_API_KEY"] == "sk-gwkey999"
+    assert ow_env["OPENAI_API_KEY"] == "sk-internal-999"
+    assert ow_env["ENABLE_PERSISTENT_CONFIG"] == "false"
     assert ow_env["ENABLE_OLLAMA_API"] == "false" and ow_env["OLLAMA_BASE_URL"] == ""
     assert "11434" not in json.dumps(ow_env)
+
+    assert ns2["OPENWEBUI_VENV_DIR"] == Path("/content/openwebui_venv")
+    with tempfile.TemporaryDirectory() as td:
+        fake_venv = Path(td) / "openwebui_venv"
+        cmd_fallback = ns2["resolve_openwebui_command"](fake_venv)
+        assert cmd_fallback[0] == str(fake_venv / "bin" / "python") and cmd_fallback[1:3] == ["-m", "open_webui"]
+        fake_bin = fake_venv / "bin" / "open-webui"
+        fake_bin.parent.mkdir(parents=True, exist_ok=True)
+        fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+        cmd_bin = ns2["resolve_openwebui_command"](fake_venv)
+        assert cmd_bin[0] == str(fake_bin) and "serve" in cmd_bin
+    assert "OPENWEBUI_VENV_DIR" in c2 and "uv" in c2 and '"-m", "venv"' in c2
+    assert "GATEWAY_INTERNAL_KEY" in c2 and "sk-internal-" in c2
 
     with tempfile.TemporaryDirectory() as td:
         old_lc_dir = ns2["LIBRECHAT_DIR"]
@@ -787,11 +808,11 @@ def main():
             ns2["write_librechat_config"](
                 {"active_model": "demo:latest"}, ["demo:latest"],
                 {"CREDS_KEY": "a", "CREDS_IV": "b", "JWT_SECRET": "c", "JWT_REFRESH_SECRET": "d"},
-                allow_registration=False, gateway_api_key="sk-gwkey999"
+                allow_registration=False, gateway_api_key="sk-internal-999"
             )
             lc_yaml = (Path(td) / "librechat.yaml").read_text(encoding="utf-8")
             assert 'baseURL: "http://127.0.0.1:11435/v1/"' in lc_yaml
-            assert 'apiKey: "sk-gwkey999"' in lc_yaml
+            assert 'apiKey: "sk-internal-999"' in lc_yaml
             assert "11434" not in lc_yaml
         finally:
             ns2["LIBRECHAT_DIR"] = old_lc_dir
@@ -799,17 +820,21 @@ def main():
     gw_tree = ast.parse(ns2["GATEWAY_CODE"])
     pure_funcs = {
         "mask_key", "_normalize_metric_entry", "load_existing_metrics", "record_metric",
-        "check_rate_limit", "extract_tokens_from_tail", "resolve_default_think",
-        "build_thinking_candidates", "apply_thinking_default"
+        "check_rate_limit", "extract_key", "match_api_key", "extract_tokens_from_tail",
+        "resolve_default_think", "build_thinking_candidates", "apply_thinking_default"
     }
     gw_ns = {
         "hashlib": hashlib,
+        "hmac": hmac,
         "json": json,
         "time": time,
         "datetime": datetime.datetime,
         "deque": collections.deque,
         "Path": Path,
         "USAGE_FILE": Path("/tmp/nonexistent_usage.json"),
+        "API_KEYS": ["sk-external-1234567890abcdef"],
+        "INTERNAL_KEY": "sk-internal-secret-999",
+        "INTERNAL_KEY_ID": "webui-internal",
         "RATE_LIMIT_RPM": 2,
         "RATE_WINDOWS": {},
         "METRICS": {},
@@ -821,9 +846,29 @@ def main():
 
     masked = gw_ns["mask_key"]("sk-1234567890abcdef")
     assert masked.startswith("sk-123...cdef#") and "1234567890" not in masked
+
+    # Fix #2: GATEWAY_INTERNAL_KEY auth, rate-limit exemption, quota isolation, and webui-internal metrics
+    mk_req = lambda hdrs: type("Req", (), {"headers": hdrs})()
+    assert gw_ns["match_api_key"](mk_req({"Authorization": "Bearer sk-internal-secret-999"})) == (True, "webui-internal")
+    ext_ok, ext_id = gw_ns["match_api_key"](mk_req({"Authorization": "Bearer sk-external-1234567890abcdef"}))
+    assert ext_ok is True and ext_id != "webui-internal"
+    assert gw_ns["match_api_key"](mk_req({"Authorization": "Bearer sk-wrong"})) == (False, "invalid")
+    # Also authenticates as webui-internal even when external API_KEYS is empty (open mode)
+    old_ak = gw_ns["API_KEYS"]
+    gw_ns["API_KEYS"] = []
+    assert gw_ns["match_api_key"](mk_req({"Authorization": "Bearer sk-internal-secret-999"})) == (True, "webui-internal")
+    assert gw_ns["match_api_key"](mk_req({})) == (True, "open")
+    gw_ns["API_KEYS"] = old_ak
+
+    # Internal key never gets rate-limited and never consumes external key quota
+    for _ in range(10):
+        assert gw_ns["check_rate_limit"]("webui-internal") == (True, None, 0)
     assert gw_ns["check_rate_limit"]("k1")[0] is True
     assert gw_ns["check_rate_limit"]("k1")[0] is True
     assert gw_ns["check_rate_limit"]("k1")[0] is False
+    assert gw_ns["check_rate_limit"]("webui-internal") == (True, None, 0)
+    gw_ns["record_metric"]("webui-internal", 200, 0.8, "demo:latest", 50, 120)
+    assert gw_ns["METRICS"]["webui-internal"]["requests"] == 1 and gw_ns["METRICS"]["webui-internal"]["completion_tokens"] == 120
 
     sse_tail = b'data: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":19}}\n\ndata: [DONE]\n'
     assert gw_ns["extract_tokens_from_tail"](sse_tail) == (42, 19)
@@ -978,6 +1023,7 @@ def main():
         assert len(ns3["read_tail"](p, 10).splitlines()) == 10
     assert ns3["OPENWEBUI_API"] == "http://127.0.0.1:8080"
     assert "openwebui_backup_status.json" in c3 and "openwebui_server.log" in c3
+    assert '"webui-internal"' in c3
     print("[PASS] Cell 3 unit tests passed")
 
     print("\nALL VALIDATIONS PASSED.")

@@ -60,8 +60,8 @@ Execution in Colab is organized into three form-driven cells (plus Cell 0 overvi
 | Hugging Face GGUF & Sharded Import | Manual `wget` + 2x disk copy + slow re-hash | Zero-copy NVMe blob registration (`lfs.sha256` reuse), `max_workers=16` sharded auto-merge, Safetensors import, 3-layer skip-if-installed |
 | Context & VRAM Management | Hardcoded 2K-8K or OOM crash on 131K+ native models | Hybrid-attention-aware `Auto (Fit VRAM)` (`head_count_kv` arrays, `full_attention_interval`, `sliding_window`) + VRAM-proportional CPU-offload cap |
 | Sampling & Reasoning Control | Global preset overrides that break reasoning models | `Model Default (Native)` first + clean override stripping + Gateway `THINKING_MODE` pass-through with 3-stage HTTP 400 fallback |
-| API Security & Dual Serving | Unauthenticated raw port `11434`, one tunnel only | Constant-time API key auth, sliding-window RPM rate limiter, `MASK_API_KEY_IN_OUTPUT`, and simultaneous **Dual Mode** (API + Web UI) |
-| Web UIs & Persistence | Ephemeral UI lost on Colab disconnect | **Open WebUI** (fast SQLite online backup) + **LibreChat** (2-gen MongoDB rotation + Drive build cache + Markdown/JSON export) |
+| API Security & Dual Serving | Unauthenticated raw port `11434`, one tunnel only | Constant-time API key auth, sliding-window RPM rate limiter, rate-limit-exempt `"webui-internal"` Web UI channel, `MASK_API_KEY_IN_OUTPUT`, and simultaneous **Dual Mode** |
+| Web UIs & Persistence | Ephemeral UI lost on Colab disconnect | **Open WebUI** (isolated `/content/openwebui_venv`, `ENABLE_PERSISTENT_CONFIG=false`, online SQLite backup) + **LibreChat** (2-gen MongoDB rotation + Drive build cache + MD/JSON export) |
 | Telemetry & Benchmarking | None or cold-start skewed `temperature=0.0` runs | Non-timed warm-up, native sampling, **Dual-TTFT** (`Thinking` vs `Answer`), categorized `4xx`/`5xx`/`499` metrics |
 | Maintainability & Quality | Monolithic hand-edited `.ipynb` with no tests | Modular `src/colab_runtime/` + deterministic `scripts/build_notebook.py` bundler + GitHub Actions CI across Python 3.11 & 3.13 |
 
@@ -85,7 +85,7 @@ Enter one or more comma-separated entries into `DOWNLOAD_MODELS` in Cell 1:
 
 ## Inference Parameter Modes, Thinking Control & Context Sizing
 
-Configure these options in Cell 1 Sections 2 & 3 (`GPU_OFFLOAD_LAYERS`, `BATCH_SIZE`, `MAX_OUTPUT_TOKENS`, and `SYSTEM_PROMPT` apply in all modes):
+Configure these options in Cell 1 Sections 2, 3 & 4 (`GPU_OFFLOAD_LAYERS`, `BATCH_SIZE`, `MAX_OUTPUT_TOKENS`, and `SYSTEM_PROMPT` apply in all modes):
 
 ### Parameter Mode (`PARAMETER_MODE`)
 
@@ -121,10 +121,10 @@ Explicit client values (`think`, `reasoning_effort`, or `chat_template_kwargs.en
 | Mode | Exposed Services | Backend Routing |
 | :--- | :--- | :--- |
 | `URL Tunnel (API Only)` (default) | Authenticated OpenAI + Ollama API (`:11435`) | `:11435 -> Ollama :11434` |
-| `Open WebUI (Fast Chat + Thinking UI)` | Open WebUI (`:8080`) with native `<think>` UI & SQLite backups | `:8080 -> :11435 -> :11434` |
-| `LibreChat Web UI (Enterprise + MongoDB)` | LibreChat (`:3080`) + MongoDB 2-gen backups + MD/JSON export | `:3080 -> :11435 -> :11434` |
-| `Dual Mode (API Tunnel + Open WebUI)` | Simultaneous API Tunnel (`:11435`) + Open WebUI (`:8080`) | Both via `:11435 -> :11434` |
-| `Dual Mode (API Tunnel + LibreChat)` | Simultaneous API Tunnel (`:11435`) + LibreChat (`:3080`) | Both via `:11435 -> :11434` |
+| `Open WebUI (Fast Chat + Thinking UI)` | Open WebUI (`:8080`, isolated venv, `ENABLE_PERSISTENT_CONFIG=false`) with native `<think>` UI & SQLite backups | `:8080 -> :11435 (webui-internal) -> :11434` |
+| `LibreChat Web UI (Enterprise + MongoDB)` | LibreChat (`:3080`) + MongoDB 2-gen backups + MD/JSON export | `:3080 -> :11435 (webui-internal) -> :11434` |
+| `Dual Mode (API Tunnel + Open WebUI)` | Simultaneous API Tunnel (`:11435`) + Open WebUI (`:8080`, rate-limit-exempt internal key) | External keys & `webui-internal` via `:11435 -> :11434` |
+| `Dual Mode (API Tunnel + LibreChat)` | Simultaneous API Tunnel (`:11435`) + LibreChat (`:3080`, rate-limit-exempt internal key) | External keys & `webui-internal` via `:11435 -> :11434` |
 
 ### Public Tunnel Providers (`TUNNEL_METHOD` in Cell 2)
 

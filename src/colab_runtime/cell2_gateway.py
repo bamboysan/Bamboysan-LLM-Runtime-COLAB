@@ -37,28 +37,31 @@ RATE_LIMIT_RPM = 60 #@param {type:"slider", min:0, max:600, step:10}
 MASK_API_KEY_IN_OUTPUT = False #@param {type:"boolean"}
 
 #@markdown ---
-#@markdown ### 4. Web UI Account & Branding (Open WebUI / LibreChat)
-#@markdown - `APP_TITLE`: Display title applied to Open WebUI (`WEBUI_NAME`) and LibreChat (`APP_TITLE`).
-#@markdown - `ALLOW_PUBLIC_REGISTRATION`: Disabled = admin-only access (Open WebUI enables first-user admin signup then blocks additional registrations; LibreChat closes signup after creating the admin account).
-#@markdown - `LIBRECHAT_*` / `UPGRADE_LIBRECHAT`: Admin account credentials and upgrade controls for LibreChat Web UI.
+#@markdown ### 4. Shared Web UI Settings (Open WebUI & LibreChat)
+#@markdown - `APP_TITLE`: Display title applied to both Open WebUI (`WEBUI_NAME`) and LibreChat (`APP_TITLE`).
+#@markdown - `ALLOW_PUBLIC_REGISTRATION`: Disabled = admin-only access (Open WebUI allows first-user admin signup then blocks additional registrations; LibreChat closes signup after creating the admin account).
+APP_TITLE = "Bamboysan LLM" #@param {type:"string"}
+ALLOW_PUBLIC_REGISTRATION = False #@param {type:"boolean"}
+
+#@markdown ---
+#@markdown ### 5. LibreChat-Only Settings (Ignored by Open WebUI)
+#@markdown - `LIBRECHAT_*`: Managed admin account credentials for LibreChat (leave `LIBRECHAT_PASSWORD` blank to auto-generate and store in Drive).
+#@markdown - `CUSTOM_FOOTER`, `UPGRADE_LIBRECHAT`, `AUTO_EXPORT_LIBRECHAT_MD`: Branding footer, release rebuild trigger, and automatic Markdown/JSON conversation exports for LibreChat.
 LIBRECHAT_ADMIN_NAME = "Administrator" #@param {type:"string"}
 LIBRECHAT_USERNAME = "admin" #@param {type:"string"}
 LIBRECHAT_EMAIL = "admin@local.ai" #@param {type:"string"}
 LIBRECHAT_PASSWORD = "" #@param {type:"string"}
-ALLOW_PUBLIC_REGISTRATION = False #@param {type:"boolean"}
-APP_TITLE = "Bamboysan LLM" #@param {type:"string"}
 CUSTOM_FOOTER = "" #@param {type:"string"}
 UPGRADE_LIBRECHAT = False #@param {type:"boolean"}
+AUTO_EXPORT_LIBRECHAT_MD = True #@param {type:"boolean"}
 
 #@markdown ---
-#@markdown ### 5. Caching, Synchronization & Resource Management
-#@markdown - `CACHE_BUILD_IN_DRIVE`: Caches LibreChat build archive and Open WebUI pip wheels in Drive for faster startups in future sessions.
-#@markdown - `AUTO_EXPORT_LIBRECHAT_MD`: Automatically exports updated LibreChat conversations to Markdown and JSON in Drive.
+#@markdown ### 6. Caching, Synchronization & Lifecycle
+#@markdown - `CACHE_BUILD_IN_DRIVE`: Caches LibreChat build archive and Open WebUI isolated venv wheel cache in Drive for faster startups in future sessions.
 #@markdown - `SYNC_INTERVAL_SEC`: Interval between 2-generation database backups (Open WebUI SQLite / LibreChat MongoDB) and conversation exports.
 #@markdown - `UNLOAD_VRAM_ON_SWITCH`: Unloads active Ollama models from VRAM when switching services.
 #@markdown - `STOP_ALL_SERVICES_ONLY`: Stops all running services and tunnels (leaving Ollama on standby).
 CACHE_BUILD_IN_DRIVE = True #@param {type:"boolean"}
-AUTO_EXPORT_LIBRECHAT_MD = True #@param {type:"boolean"}
 SYNC_INTERVAL_SEC = 120 #@param {type:"slider", min:30, max:600, step:30}
 UNLOAD_VRAM_ON_SWITCH = False #@param {type:"boolean"}
 STOP_ALL_SERVICES_ONLY = False #@param {type:"boolean"}
@@ -91,6 +94,7 @@ LOCAL_LOG_DIR = Path("/content/runtime_logs")
 LIBRECHAT_DIR = Path("/content/LibreChat")
 LOCAL_MONGO_DIR = Path("/content/mongodb_data")
 LOCAL_OPENWEBUI_DIR = Path("/content/openwebui_data")
+OPENWEBUI_VENV_DIR = Path("/content/openwebui_venv")
 GATEWAY_SCRIPT = Path("/content/ollama_gateway.py")
 GATEWAY_PORT = 11435
 GATEWAY_API = f"http://127.0.0.1:{GATEWAY_PORT}"
@@ -1282,6 +1286,8 @@ from aiohttp import web, ClientSession, ClientTimeout, TCPConnector, ClientError
 UPSTREAM = os.environ.get("GATEWAY_UPSTREAM", "http://127.0.0.1:11434")
 PORT = int(os.environ.get("GATEWAY_PORT", "11435"))
 API_KEYS = [k.strip() for k in os.environ.get("GATEWAY_API_KEYS", "").split(",") if k.strip()]
+INTERNAL_KEY = os.environ.get("GATEWAY_INTERNAL_KEY", "").strip()
+INTERNAL_KEY_ID = "webui-internal"
 RATE_LIMIT_RPM = max(0, int(os.environ.get("GATEWAY_RATE_LIMIT_RPM", "0")))
 THINKING_MODE = os.environ.get("GATEWAY_THINKING_MODE", "Auto (Model Default)")
 USAGE_FILE = Path(os.environ.get("GATEWAY_USAGE_FILE", "/content/gateway_usage.json"))
@@ -1467,7 +1473,7 @@ def apply_thinking_default(path, body_bytes, thinking_mode):
 
 
 def check_rate_limit(key_id):
-    if RATE_LIMIT_RPM <= 0:
+    if key_id == INTERNAL_KEY_ID or RATE_LIMIT_RPM <= 0:
         return True, None, 0
     now = time.monotonic()
     win = RATE_WINDOWS.setdefault(key_id, deque())
@@ -1494,9 +1500,11 @@ def extract_key(request):
 
 
 def match_api_key(request):
+    provided = extract_key(request)
+    if INTERNAL_KEY and provided and hmac.compare_digest(provided.encode(), INTERNAL_KEY.encode()):
+        return True, INTERNAL_KEY_ID
     if not API_KEYS:
         return True, "open"
-    provided = extract_key(request)
     p_bytes = provided.encode()
     for key in API_KEYS:
         if hmac.compare_digest(p_bytes, key.encode()):
@@ -1713,8 +1721,8 @@ def resolve_api_keys(base_dir):
 def launch_api_gateway(state, logs_dir, expose_public_api=True):
     """
     Always launches the lightweight API Gateway on 127.0.0.1:11435 in front of Ollama.
-    Ensures THINKING_MODE enforcement, auth/rate-limiting, and unified per-key/UI metrics
-    apply consistently across API clients, Open WebUI, LibreChat, and Dual Mode.
+    Generates a fresh per-session rate-limit-exempt GATEWAY_INTERNAL_KEY ('webui-internal')
+    for Open WebUI and LibreChat while keeping external API keys and quotas fully isolated.
     """
     base_dir = Path(state["drive_workspace"])
     thinking_mode = state.get("thinking_mode") or "Auto (Model Default)"
@@ -1722,6 +1730,7 @@ def launch_api_gateway(state, logs_dir, expose_public_api=True):
         log("WARN", "API key auth and rate limiting are DISABLED: anyone with the API URL can access this server.")
 
     keys, source = resolve_api_keys(base_dir) if ENABLE_API_KEY_AUTH else ([], "disabled (open gateway)")
+    internal_key = "sk-internal-" + secrets.token_hex(24)
     ensure_pip_packages([("aiohttp", "aiohttp")])
     GATEWAY_SCRIPT.write_text(GATEWAY_CODE, encoding="utf-8")
     LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -1730,6 +1739,7 @@ def launch_api_gateway(state, logs_dir, expose_public_api=True):
         "GATEWAY_UPSTREAM": OLLAMA_API,
         "GATEWAY_PORT": str(GATEWAY_PORT),
         "GATEWAY_API_KEYS": ",".join(keys),
+        "GATEWAY_INTERNAL_KEY": internal_key,
         "GATEWAY_RATE_LIMIT_RPM": str(int(RATE_LIMIT_RPM)),
         "GATEWAY_THINKING_MODE": thinking_mode,
         "GATEWAY_ACCESS_LOG": str(LOCAL_LOG_DIR / "gateway_access.log"),
@@ -1758,11 +1768,11 @@ def launch_api_gateway(state, logs_dir, expose_public_api=True):
             pass
     rpm_text = f"{int(RATE_LIMIT_RPM)} req/min" if int(RATE_LIMIT_RPM) > 0 else "unlimited"
     log("OK", f"API Gateway active on port {GATEWAY_PORT} (API key: {source} | rate limit: {rpm_text} | thinking: {thinking_mode}).")
-    return proc.pid, GATEWAY_PORT, keys, source
+    return proc.pid, GATEWAY_PORT, keys, source, internal_key
 
 
 # ----------------------------------------------------------------------------
-# Service 2: Open WebUI (Fast Chat + Native Thinking UI via Gateway :11435)
+# Service 2: Open WebUI (Isolated Venv + Native Thinking UI via Gateway :11435)
 # ----------------------------------------------------------------------------
 def build_openwebui_env(data_dir, secret_key, gateway_api_key="ollama", gateway_url=None, app_title=None, allow_signup=None):
     """Builds Open WebUI runtime environment wired strictly through the local API Gateway (:11435)."""
@@ -1777,6 +1787,7 @@ def build_openwebui_env(data_dir, secret_key, gateway_api_key="ollama", gateway_
         "WEBUI_NAME": title,
         "WEBUI_AUTH": "true",
         "ENABLE_SIGNUP": "true" if signup else "false",
+        "ENABLE_PERSISTENT_CONFIG": "false",
         "DEFAULT_USER_ROLE": "user",
         "ENABLE_OLLAMA_API": "false",
         "OLLAMA_BASE_URL": "",
@@ -1789,25 +1800,72 @@ def build_openwebui_env(data_dir, secret_key, gateway_api_key="ollama", gateway_
     }
 
 
+def resolve_openwebui_command(venv_dir=None):
+    """Returns the launch command inside OPENWEBUI_VENV_DIR without touching global Colab packages."""
+    vdir = Path(venv_dir) if venv_dir is not None else OPENWEBUI_VENV_DIR
+    ow_bin = vdir / "bin" / "open-webui"
+    if ow_bin.exists():
+        return [str(ow_bin), "serve", "--host", "127.0.0.1", "--port", str(OPENWEBUI_PORT)]
+    return [str(vdir / "bin" / "python"), "-m", "open_webui", "serve", "--host", "127.0.0.1", "--port", str(OPENWEBUI_PORT)]
+
+
 def ensure_openwebui(base_dir):
-    """Installs open-webui if missing, reusing a Google Drive pip wheel cache when enabled."""
-    if shutil.which("open-webui") is not None or importlib.util.find_spec("open_webui") is not None:
-        log("OK", "Open WebUI package already installed.")
+    """Installs open-webui strictly inside isolated OPENWEBUI_VENV_DIR (preferring uv, falling back to stdlib venv)."""
+    ow_bin = OPENWEBUI_VENV_DIR / "bin" / "open-webui"
+    venv_py = OPENWEBUI_VENV_DIR / "bin" / "python"
+    if ow_bin.exists():
+        log("OK", f"Open WebUI already installed in isolated venv ({OPENWEBUI_VENV_DIR}).")
         return
+
     LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
     install_log = LOCAL_LOG_DIR / "openwebui_install.log"
-    cmd = [sys.executable, "-m", "pip", "install", "-q", "open-webui"]
-    if CACHE_BUILD_IN_DRIVE:
-        pip_cache = base_dir / "service_cache" / "pip_cache"
+    cache_root = base_dir / "service_cache" if CACHE_BUILD_IN_DRIVE else None
+    uv_cache = (cache_root / "uv_cache") if cache_root else None
+    pip_cache = (cache_root / "pip_cache") if cache_root else None
+    if uv_cache:
+        uv_cache.mkdir(parents=True, exist_ok=True)
+    if pip_cache:
         pip_cache.mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, "-m", "pip", "install", "-q", "--cache-dir", str(pip_cache), "open-webui"]
-    log("INFO", "Installing open-webui (first install takes about 1-2 minutes; cached in Drive for future sessions) ...")
-    run_logged(cmd, install_log, label="pip install open-webui")
-    log("OK", "Open WebUI installed.")
+
+    log("INFO", f"Setting up isolated Open WebUI venv at {OPENWEBUI_VENV_DIR} (keeps Colab global packages clean) ...")
+    uv_bin = shutil.which("uv")
+    if not uv_bin:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "uv"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        uv_bin = shutil.which("uv")
+
+    installed_via_uv = False
+    if uv_bin:
+        try:
+            if not venv_py.exists():
+                run_logged([uv_bin, "venv", str(OPENWEBUI_VENV_DIR)], install_log, label="uv venv openwebui")
+            uv_cmd = [uv_bin, "pip", "install", "--python", str(venv_py)]
+            if uv_cache:
+                uv_cmd.extend(["--cache-dir", str(uv_cache)])
+            uv_cmd.append("open-webui")
+            log("INFO", "Installing open-webui into isolated venv via uv ...")
+            run_logged(uv_cmd, install_log, label="uv pip install open-webui")
+            installed_via_uv = True
+        except Exception as e:
+            log("WARN", f"uv isolated install failed ({e}); falling back to python -m venv + pip ...")
+
+    if not installed_via_uv:
+        if not venv_py.exists():
+            shutil.rmtree(OPENWEBUI_VENV_DIR, ignore_errors=True)
+            run_logged([sys.executable, "-m", "venv", str(OPENWEBUI_VENV_DIR)], install_log, label="python -m venv openwebui")
+        venv_pip = OPENWEBUI_VENV_DIR / "bin" / "pip"
+        pip_cmd = [str(venv_pip), "install", "-q"]
+        if pip_cache:
+            pip_cmd.extend(["--cache-dir", str(pip_cache)])
+        pip_cmd.append("open-webui")
+        log("INFO", "Installing open-webui into isolated venv via pip ...")
+        run_logged(pip_cmd, install_log, label="venv pip install open-webui")
+
+    log("OK", f"Open WebUI ready in isolated venv ({OPENWEBUI_VENV_DIR}).")
 
 
 def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
-    """Launches Open WebUI on port 8080 wired through API Gateway :11435 with 2-generation Drive SQLite backup."""
+    """Launches Open WebUI from isolated OPENWEBUI_VENV_DIR on port 8080 wired through API Gateway :11435."""
     ensure_system_tools("zstd", "curl")
     base_dir = Path(state["drive_workspace"])
     ow_drive_dir = base_dir / "openwebui_data"
@@ -1852,12 +1910,8 @@ def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
 
     LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
     ow_log = LOCAL_LOG_DIR / "openwebui_server.log"
-    ow_bin = shutil.which("open-webui")
-    cmd = (
-        [ow_bin, "serve", "--host", "127.0.0.1", "--port", str(OPENWEBUI_PORT)]
-        if ow_bin else [sys.executable, "-m", "open_webui", "serve", "--host", "127.0.0.1", "--port", str(OPENWEBUI_PORT)]
-    )
-    log("INFO", f"Starting Open WebUI on port {OPENWEBUI_PORT} (backend -> {GATEWAY_API}/v1) ...")
+    cmd = resolve_openwebui_command(OPENWEBUI_VENV_DIR)
+    log("INFO", f"Starting Open WebUI on port {OPENWEBUI_PORT} (venv -> {OPENWEBUI_VENV_DIR} | backend -> {GATEWAY_API}/v1) ...")
     with open(ow_log, "a") as lf:
         proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=ow_env, start_new_session=True)
 
@@ -2395,17 +2449,16 @@ def run_service_launcher():
     log_step(3, step3_title)
 
     try:
-        gw_pid, gw_port, api_keys, key_source = launch_api_gateway(state, logs_dir, expose_public_api=plan["expose_api"])
+        gw_pid, gw_port, api_keys, key_source, internal_key = launch_api_gateway(state, logs_dir, expose_public_api=plan["expose_api"])
         if gw_pid:
             tracked_pids.append(gw_pid)
-        gateway_internal_key = api_keys[0] if api_keys else "ollama"
 
         if plan["webui"] == "openwebui":
-            ow_pid, webui_extra = launch_openwebui(state, logs_dir, gateway_api_key=gateway_internal_key)
+            ow_pid, webui_extra = launch_openwebui(state, logs_dir, gateway_api_key=internal_key)
             tracked_pids.append(ow_pid)
             webui_port = OPENWEBUI_PORT
         elif plan["webui"] == "librechat":
-            lc_pid, webui_extra = launch_librechat(state, models, gateway_api_key=gateway_internal_key)
+            lc_pid, webui_extra = launch_librechat(state, models, gateway_api_key=internal_key)
             tracked_pids.append(lc_pid)
             webui_port = LIBRECHAT_PORT
     except Exception:

@@ -2,43 +2,30 @@
 #@markdown **Bamboysan LLM Runtime COLAB** | Ollama server installation and optimization, native or custom inference parameters (`Model Default (Native)` / `Custom (Manual)`), `THINKING_MODE` control, GPU offload, hybrid-aware `Auto (Fit VRAM)` context sizing, VRAM preloading, anti-disconnect runtime protection, and model download management. This cell does not launch tunnels or a Web UI; continue to Cell 2 when finished.
 
 #@markdown ---
-#@markdown ### 1. Google Drive Storage
-#@markdown Primary workspace directory for logs, state, credentials, LibreChat data, and chat exports. Keep `STORE_MODELS_IN_DRIVE` disabled to store model weights on Colab's fast local NVMe disk.
-DRIVE_WORKSPACE = "/content/drive/MyDrive/AI_LLM_Workspace" #@param {type:"string"}
-STORE_MODELS_IN_DRIVE = False #@param {type:"boolean"}
+#@markdown ### 1. Models & Quick Setup
+#@markdown - `DOWNLOAD_MODELS`: Supports Ollama registry tags (`model:tag`, `user/model:tag`), `ollama pull ...` commands, `ollama.com` URLs, Hugging Face single-file GGUF, multi-file sharded GGUF (auto-downloads all shards & merges), and Safetensors repositories (`https://huggingface.co/user/repo`, `hf.co/user/repo:UD-Q4_K_M`, `/tree/main/<quant>` subfolder URLs), direct `.gguf`/`.safetensors` URLs (`/resolve/` or `/blob/`), external `.gguf` URLs, and local/Drive `.gguf` files or Safetensors folders. Separate multiple entries with commas. Already-installed models are skipped automatically when Cell 1 is re-run.
+#@markdown - `HF_TOKEN_INPUT`: Optional for gated/private Hugging Face repositories. Leave blank to automatically read Colab Secrets `HF_TOKEN` (recommended so tokens are never saved inside the notebook).
+#@markdown - `MODEL_ALIAS`: Optional custom Ollama tag alias (applies only when downloading a single model).
+#@markdown - `INSPECT_HF_QUANTIZATIONS`: Lists all available quantizations in the Hugging Face repo entered in `DOWNLOAD_MODELS` with shard counts, size (GB), and GPU VRAM fit estimates without downloading.
+DOWNLOAD_MODELS = "" #@param {type:"string"}
+HF_TOKEN_INPUT = "" #@param {type:"string"}
+MODEL_ALIAS = "" #@param {type:"string"}
+INSPECT_HF_QUANTIZATIONS = False #@param {type:"boolean"}
 
 #@markdown ---
-#@markdown ### 2. Server, VRAM & Compute Optimization
-#@markdown - `FLASH_ATTENTION`: Accelerates attention computation and reduces VRAM consumption on long contexts (automatically enabled when `KV_CACHE_TYPE` is `q8_0` or `q4_0`).
+#@markdown ### 2. Performance & Reasoning Mode
+#@markdown - `DEFAULT_CONTEXT_LENGTH`: `Auto (Fit VRAM)` (recommended) picks the largest safe context tier for your GPU VRAM (hybrid-attention aware with VRAM-proportional caps on CPU-offloaded models); `Default` uses each model's full native context length; or select/enter a fixed integer token cap.
 #@markdown - `KV_CACHE_TYPE`: `q8_0` (recommended) cuts KV cache VRAM by about 50% with stable quality; `f16` full precision; `q4_0` maximum memory savings (about 75%).
-#@markdown - `KEEP_ALIVE_DURATION`: How long loaded models remain in VRAM while idle; `-1` keeps them resident indefinitely.
-#@markdown - `DEFAULT_CONTEXT_LENGTH`: `Auto (Fit VRAM)` (recommended) picks the largest safe context tier for your GPU VRAM (hybrid-attention aware, avoiding excessive KV allocation on CPU-offloaded models); `Default` uses each model's full native context length without artificial limits; or select/enter a fixed integer token cap.
-#@markdown - `NUM_PARALLEL_REQUESTS` & `MAX_LOADED_MODELS`: Concurrent request slots per model and maximum simultaneously loaded models. KV cache memory scales with context x parallel slots.
-#@markdown - `PRELOAD_MODEL_TO_VRAM`: Warms up the active model into VRAM at the end of Cell 1 so the first request responds immediately without cold-start latency.
-FLASH_ATTENTION = True #@param {type:"boolean"}
-KV_CACHE_TYPE = "q8_0" #@param ["q8_0", "f16", "q4_0"]
-KEEP_ALIVE_DURATION = "-1" #@param ["5m", "15m", "30m", "1h", "-1"]
+#@markdown - `THINKING_MODE`: Default reasoning behavior enforced by Cell 2's unified API Gateway (`:11435`) across external API clients, Open WebUI, and LibreChat when clients do not explicitly specify `think`, `reasoning_effort`, or `chat_template_kwargs.enable_thinking`.
+#@markdown - `PARAMETER_MODE`: `Model Default (Native)` (recommended) preserves each model's own native sampling and honors client overrides (cleanly stripping previous custom overrides while keeping `TEMPLATE` and `ADAPTER`); `Custom (Manual)` injects Section 3 sampling sliders into each model's Modelfile.
 DEFAULT_CONTEXT_LENGTH = "Auto (Fit VRAM)" #@param ["Auto (Fit VRAM)", "Default", "4096", "8192", "16384", "32768", "65536", "131072", "262144"] {allow-input: true}
-NUM_PARALLEL_REQUESTS = 1 #@param {type:"slider", min:1, max:8, step:1}
-MAX_LOADED_MODELS = 1 #@param {type:"slider", min:1, max:4, step:1}
-PRELOAD_MODEL_TO_VRAM = True #@param {type:"boolean"}
+KV_CACHE_TYPE = "q8_0" #@param ["q8_0", "f16", "q4_0"]
+THINKING_MODE = "Auto (Model Default)" #@param ["Auto (Model Default)", "Thinking ON (Full Reasoning)", "Thinking OFF (Fast Direct)"]
+PARAMETER_MODE = "Model Default (Native)" #@param ["Model Default (Native)", "Custom (Manual)"]
 
 #@markdown ---
-#@markdown ### 3. Inference Parameters, Thinking Mode & GPU Offload (Modelfile)
-#@markdown - `APPLY_INFERENCE_PARAMETERS`: Embeds runtime parameters (context length, GPU offload, batch size, threads, max output tokens, and optional system prompt) into each model's Modelfile.
-#@markdown - `APPLY_TO_INSTALLED_MODELS`: Re-applies updated parameters to all already installed models without re-downloading weights.
-#@markdown - `PARAMETER_MODE`:
-#@markdown   - `Model Default (Native)` (recommended): Does NOT inject or overwrite sampling parameters (`temperature`, `top_p`, `top_k`, `min_p`, penalties), letting modern reasoning/chat models use their own native defaults and honoring per-request client overrides. Switching back from `Custom (Manual)` cleanly strips previous sampling overrides while preserving `TEMPLATE` and `ADAPTER`.
-#@markdown   - `Custom (Manual)`: Injects all manual sampling sliders/inputs below into each model's Modelfile.
-#@markdown - `THINKING_MODE`: Default reasoning behavior enforced by Cell 2's API Gateway when clients do not explicitly specify `think`, `reasoning_effort`, or `chat_template_kwargs.enable_thinking`.
-#@markdown - `GPU_OFFLOAD_LAYERS` (`num_gpu`), `BATCH_SIZE` (`num_batch`), `MAX_OUTPUT_TOKENS` (`num_predict`), and `SYSTEM_PROMPT` apply in both modes.
-APPLY_INFERENCE_PARAMETERS = True #@param {type:"boolean"}
-APPLY_TO_INSTALLED_MODELS = True #@param {type:"boolean"}
-PARAMETER_MODE = "Model Default (Native)" #@param ["Model Default (Native)", "Custom (Manual)"]
-THINKING_MODE = "Auto (Model Default)" #@param ["Auto (Model Default)", "Thinking ON (Full Reasoning)", "Thinking OFF (Fast Direct)"]
-GPU_OFFLOAD_LAYERS = -1 #@param {type:"integer"}
-BATCH_SIZE = "2048" #@param ["64", "128", "256", "512", "1024", "2048"]
-MAX_OUTPUT_TOKENS = "-1" #@param ["-1", "512", "1024", "2048", "4096", "8192", "16384"] {allow-input: true}
+#@markdown ### 3. Custom Sampling Parameters (Used Only When PARAMETER_MODE = Custom (Manual))
+#@markdown Ignored in `Model Default (Native)` mode. Switch `PARAMETER_MODE` above to `Custom (Manual)` to inject these sampling and penalty overrides into each model's Modelfile.
 TEMPERATURE = 0.7 #@param {type:"slider", min:0.0, max:2.0, step:0.05}
 TOP_P = 0.9 #@param {type:"slider", min:0.0, max:1.0, step:0.01}
 TOP_K = 40 #@param {type:"slider", min:1, max:200, step:1}
@@ -47,33 +34,32 @@ REPEAT_PENALTY = 1.0 #@param {type:"slider", min:1.0, max:2.0, step:0.01}
 REPEAT_LAST_N = "64" #@param ["-1", "0", "64", "128", "256", "512", "1024", "2048"] {allow-input: true}
 PRESENCE_PENALTY = 0.0 #@param {type:"slider", min:0.0, max:2.0, step:0.05}
 FREQUENCY_PENALTY = 0.0 #@param {type:"slider", min:0.0, max:2.0, step:0.05}
+
+#@markdown ---
+#@markdown ### 4. Storage, Server & Advanced Options (Leave Default Unless Needed)
+#@markdown - `DRIVE_WORKSPACE` & `STORE_MODELS_IN_DRIVE`: Workspace directory for logs, state, credentials, and backups. Keep `STORE_MODELS_IN_DRIVE` disabled to store model weights on Colab's fast local NVMe disk.
+#@markdown - `FLASH_ATTENTION`, `KEEP_ALIVE_DURATION`, `NUM_PARALLEL_REQUESTS`, `MAX_LOADED_MODELS`, `PRELOAD_MODEL_TO_VRAM`: Server compute, residency, and warm-up tuning (Flash Attention auto-enables when `KV_CACHE_TYPE` is `q8_0` or `q4_0`).
+#@markdown - `APPLY_INFERENCE_PARAMETERS`, `APPLY_TO_INSTALLED_MODELS`, `GPU_OFFLOAD_LAYERS`, `BATCH_SIZE`, `MAX_OUTPUT_TOKENS`, `SYSTEM_PROMPT`: Runtime Modelfile parameters applied in both modes.
+#@markdown - `INCLUDE_MMPROJ_VISION` / `INCLUDE_LORA_ADAPTER`: Optionally attach `mmproj*.gguf` vision projectors or `*-lora-*.gguf` adapters from Hugging Face repos (disabled by default).
+#@markdown - `ENABLE_ANTI_DISCONNECT` / `HEARTBEAT_INTERVAL_SEC`: Browser idle keep-alive protection with zero GPU overhead.
+#@markdown - `REMOVE_OLLAMA_MODELS`: Comma-separated list of installed Ollama tags to delete to reclaim disk space.
+DRIVE_WORKSPACE = "/content/drive/MyDrive/AI_LLM_Workspace" #@param {type:"string"}
+STORE_MODELS_IN_DRIVE = False #@param {type:"boolean"}
+FLASH_ATTENTION = True #@param {type:"boolean"}
+KEEP_ALIVE_DURATION = "-1" #@param ["5m", "15m", "30m", "1h", "-1"]
+NUM_PARALLEL_REQUESTS = 1 #@param {type:"slider", min:1, max:8, step:1}
+MAX_LOADED_MODELS = 1 #@param {type:"slider", min:1, max:4, step:1}
+PRELOAD_MODEL_TO_VRAM = True #@param {type:"boolean"}
+APPLY_INFERENCE_PARAMETERS = True #@param {type:"boolean"}
+APPLY_TO_INSTALLED_MODELS = True #@param {type:"boolean"}
+GPU_OFFLOAD_LAYERS = -1 #@param {type:"integer"}
+BATCH_SIZE = "2048" #@param ["64", "128", "256", "512", "1024", "2048"]
+MAX_OUTPUT_TOKENS = "-1" #@param ["-1", "512", "1024", "2048", "4096", "8192", "16384"] {allow-input: true}
 SYSTEM_PROMPT = "" #@param {type:"string"}
-
-#@markdown ---
-#@markdown ### 4. Anti-Disconnect Runtime Protection
-#@markdown Prevents Colab browser idle disconnects with zero GPU overhead.
-ENABLE_ANTI_DISCONNECT = True #@param {type:"boolean"}
-HEARTBEAT_INTERVAL_SEC = 60 #@param {type:"slider", min:30, max:180, step:30}
-
-#@markdown ---
-#@markdown ### 5. Download Models
-#@markdown - `HF_TOKEN_INPUT`: Optional for gated/private Hugging Face repositories. Leave blank to automatically read Colab Secrets `HF_TOKEN` (recommended so tokens are never saved inside the notebook).
-#@markdown - `DOWNLOAD_MODELS`: Supports Ollama registry tags (`model:tag`, `user/model:tag`), `ollama pull ...` commands, `ollama.com` URLs, Hugging Face single-file GGUF, multi-file sharded GGUF (auto-downloads all shards & merges), and Safetensors repositories (`https://huggingface.co/user/repo`, `hf.co/user/repo:UD-Q4_K_M`, `/tree/main/<quant>` subfolder URLs), direct `.gguf`/`.safetensors` URLs (`/resolve/` or `/blob/`), external `.gguf` URLs, and local/Drive `.gguf` files or Safetensors folders. Separate multiple entries with commas. Models already installed in Ollama are automatically skipped without re-downloading when Cell 1 is re-run.
-#@markdown - Quantization automatically matches the model you specify: GGUF repos follow the linked tag or repo default (ignoring LoRA/mmproj auxiliary files), and Safetensors repos import native weights as-is unless you append a quantization suffix (such as `:Q4_K_M` or `:Q8_0`).
-#@markdown - `MODEL_ALIAS`: Optional custom Ollama tag alias (applies only when downloading a single model).
-#@markdown - `INSPECT_HF_QUANTIZATIONS`: When enabled, lists all available quantizations in the Hugging Face repository entered in `DOWNLOAD_MODELS` along with file/shard count, size (GB), and GPU VRAM fit estimate without downloading.
-#@markdown - `INCLUDE_MMPROJ_VISION`: When enabled, also downloads and attaches any `mmproj*.gguf` vision projector file found in the Hugging Face repo (disabled by default to save disk and VRAM).
-#@markdown - `INCLUDE_LORA_ADAPTER`: When enabled, also downloads and attaches any GGUF LoRA adapter (`*-lora-*.gguf`) found in the Hugging Face repo via Modelfile `ADAPTER` (disabled by default).
-HF_TOKEN_INPUT = "" #@param {type:"string"}
-DOWNLOAD_MODELS = "" #@param {type:"string"}
-MODEL_ALIAS = "" #@param {type:"string"}
-INSPECT_HF_QUANTIZATIONS = False #@param {type:"boolean"}
 INCLUDE_MMPROJ_VISION = False #@param {type:"boolean"}
 INCLUDE_LORA_ADAPTER = False #@param {type:"boolean"}
-
-#@markdown ---
-#@markdown ### 6. Disk Maintenance (Optional)
-#@markdown Comma-separated list of installed Ollama model tags to remove to reclaim disk space.
+ENABLE_ANTI_DISCONNECT = True #@param {type:"boolean"}
+HEARTBEAT_INTERVAL_SEC = 60 #@param {type:"slider", min:30, max:180, step:30}
 REMOVE_OLLAMA_MODELS = "" #@param {type:"string"}
 
 import gc

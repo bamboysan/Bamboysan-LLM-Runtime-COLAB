@@ -510,18 +510,20 @@ def run_telemetry():
     has_disconnects = False
     if gw_metrics and gw_metrics.get("keys"):
         metric_rows = []
-        for kid, stats in gw_metrics["keys"].items():
+        ordered_keys = sorted(gw_metrics["keys"].items(), key=lambda kv: (kv[0] != "webui-internal", kv[0]))
+        for kid, stats in ordered_keys:
             rl_429 = stats.get("rate_limited_429", stats.get("rate_limited", 0))
             err_4xx = stats.get("err_4xx", 0)
             err_5xx = stats.get("err_5xx", 0)
             err_disc = stats.get("err_disconnect", 0)
             if int(err_disc or 0) > 0:
                 has_disconnects = True
+            rl_str = "429:exempt" if kid == "webui-internal" else f"429:{fmt_int(rl_429)}"
             summary = (
                 f"req {fmt_int(stats.get('requests'))} | "
                 f"err {fmt_int(stats.get('errors'))} "
                 f"(4xx:{fmt_int(err_4xx)} 5xx:{fmt_int(err_5xx)} disc/499:{fmt_int(err_disc)}) | "
-                f"429:{fmt_int(rl_429)} | "
+                f"{rl_str} | "
                 f"tokens in/out {fmt_int(stats.get('prompt_tokens'))}/{fmt_int(stats.get('completion_tokens'))} | "
                 f"avg {stats.get('avg_latency_s', 0)}s"
             )
