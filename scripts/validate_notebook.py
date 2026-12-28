@@ -990,6 +990,42 @@ def main():
             except ns2["RuntimeSetupError"] as err:
                 failed_verify = "openwebui_install.log" in " ".join(err.actions)
             assert failed_verify, "ensure_openwebui must raise RuntimeSetupError pointing to install_log when verification fails"
+            # Scenario 5: Skip redundant Drive wheel-cache re-upload when restored cache is unchanged
+            shutil.rmtree(fake_venv, ignore_errors=True)
+            shutil.rmtree(fake_uv_cache, ignore_errors=True)
+            fake_uv_cache.mkdir(parents=True, exist_ok=True)
+            drive_arch = fake_base / "service_cache" / "openwebui_uv_cache.tar.zst"
+            drive_arch.parent.mkdir(parents=True, exist_ok=True)
+            drive_arch.write_bytes(b"fake-zst")
+            tar_cmds = []
+            old_verify_zst = ns2["verify_zst_archive"]
+            ns2["verify_zst_archive"] = lambda p: Path(p).exists()
+            ns2["CACHE_BUILD_IN_DRIVE"] = True
+            def _fake_tar_sub_run(cmd, *a, **kw):
+                if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "tar":
+                    tar_cmds.append(list(cmd))
+                    if "-xf" in cmd:
+                        (fake_uv_cache / "wheel1.whl").write_bytes(b"12345")
+                    return type("R", (), {"returncode": 0, "stdout": ""})()
+                return type("R", (), {"returncode": 1, "stdout": ""})()
+            def _fake_uv_ok(cmd, log_path, cwd=None, env=None, label="Command"):
+                if label == "uv venv openwebui":
+                    (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
+                    (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+                    (fake_venv / "bin" / "pip").write_text("#!/bin/sh\n", encoding="utf-8")
+                elif label == "uv pip install open-webui":
+                    (fake_venv / "bin" / "open-webui").write_text("#!/bin/sh\n", encoding="utf-8")
+            try:
+                ns2["shutil"].which = lambda name: "/usr/bin/uv" if name == "uv" else old_which(name)
+                ns2["run_logged"] = _fake_uv_ok
+                ns2["subprocess"].run = _fake_tar_sub_run
+                with redirect_stdout(io.StringIO()):
+                    ns2["ensure_openwebui"](fake_base)
+                assert any("-xf" in c for c in tar_cmds), f"Expected cache restore tar -xf: {tar_cmds}"
+                assert not any("-cf" in c for c in tar_cmds), f"Unchanged restored cache must skip tar -cf re-upload: {tar_cmds}"
+            finally:
+                ns2["verify_zst_archive"] = old_verify_zst
+                ns2["CACHE_BUILD_IN_DRIVE"] = False
         finally:
             ns2["OPENWEBUI_VENV_DIR"] = old_venv
             ns2["LOCAL_LOG_DIR"] = old_logs
@@ -1196,6 +1232,50 @@ def main():
     finally:
         ns3["urllib"].request.urlopen = old_u3
     assert b_ex["ok"] is True and b_ex["ttft_thinking_ms"] is not None and b_ex["ttft_answer_ms"] is None and b_ex["thinking_exhausted"] is True
+
+    # Inline <think>...</think> split across response chunks + queue-wait detection
+    def fake_inline_and_queue_urlopen(req, timeout=300):
+        body = json.loads(req.data.decode("utf-8"))
+        if not body.get("stream"):
+            return FakeBenchResp([])
+        return FakeBenchResp([
+            b'{"response":"<th","done":false}\n',
+            b'{"response":"ink>plan A ","done":false}\n',
+            b'{"response":"plan B</thi","done":false}\n',
+            b'{"response":"nk>\\n\\nHello world","done":false}\n',
+            b'{"done":true,"prompt_eval_count":40,"prompt_eval_duration":100000000,"eval_count":50,"eval_duration":500000000,"load_duration":1000000}\n',
+        ])
+    clock_ticks = iter([0.0, 0.05, 10.0, 15.0, 15.1, 15.2, 15.4, 15.6, 15.65])
+    old_pc3 = ns3["time"].perf_counter
+    ns3["urllib"].request.urlopen = fake_inline_and_queue_urlopen
+    ns3["time"].perf_counter = lambda: next(clock_ticks)
+    try:
+        with redirect_stdout(io.StringIO()):
+            b_in = ns3["run_benchmark"]("demo:latest", 64, "Thinking ON", "Auto (Model Default)")
+    finally:
+        ns3["urllib"].request.urlopen = old_u3
+        ns3["time"].perf_counter = old_pc3
+    assert b_in["ok"] is True and b_in["thinking_chars"] == 13 and b_in["answer_chars"] == 11
+    assert b_in["ttft_thinking_ms"] is not None and b_in["ttft_answer_ms"] is not None
+    assert b_in["ttft_answer_ms"] > b_in["ttft_thinking_ms"]
+    assert b_in["concurrent_load"] is True and b_in["queue_wait_ms"] >= 4500.0 and b_in["compute_ttft_ms"] < 600.0
+
+    # Inline <think> exhausted without closing </think>
+    def fake_inline_exhausted_urlopen(req, timeout=300):
+        body = json.loads(req.data.decode("utf-8"))
+        if not body.get("stream"):
+            return FakeBenchResp([])
+        return FakeBenchResp([
+            b'{"response":"<think>still reasoning","done":false}\n',
+            b'{"done":true,"prompt_eval_count":10,"prompt_eval_duration":50000000,"eval_count":32,"eval_duration":400000000,"load_duration":1000000}\n',
+        ])
+    ns3["urllib"].request.urlopen = fake_inline_exhausted_urlopen
+    try:
+        with redirect_stdout(io.StringIO()):
+            b_in_ex = ns3["run_benchmark"]("demo:latest", 32, "Thinking ON", "Auto (Model Default)")
+    finally:
+        ns3["urllib"].request.urlopen = old_u3
+    assert b_in_ex["ok"] is True and b_in_ex["thinking_chars"] == 15 and b_in_ex["answer_chars"] == 0 and b_in_ex["thinking_exhausted"] is True
 
     buf3 = io.StringIO()
     with redirect_stdout(buf3):

@@ -1650,6 +1650,22 @@ def _venv_python_version_matches(venv_py, target_version=None):
         return False
 
 
+def _dir_cache_signature(path):
+    """Returns a lightweight (file_count, total_bytes) snapshot to skip redundant Drive cache re-uploads."""
+    count, total = 0, 0
+    root = Path(path)
+    if not root.exists():
+        return (0, 0)
+    for dirpath, _, filenames in os.walk(root):
+        for fname in filenames:
+            try:
+                total += (Path(dirpath) / fname).stat().st_size
+                count += 1
+            except OSError:
+                pass
+    return (count, total)
+
+
 def ensure_openwebui(base_dir):
     """
     Installs open-webui strictly inside an isolated Python 3.12 venv on local NVMe using uv (--seed).
@@ -1670,12 +1686,17 @@ def ensure_openwebui(base_dir):
     uv_env = build_uv_env()
 
     drive_cache_archive = (Path(base_dir) / "service_cache" / "openwebui_uv_cache.tar.zst") if CACHE_BUILD_IN_DRIVE else None
+    cache_restored = False
+    pre_cache_sig = (0, 0)
     if drive_cache_archive and not any(LOCAL_UV_CACHE_DIR.iterdir()) and verify_zst_archive(drive_cache_archive):
         log("INFO", f"Restoring Open WebUI wheel cache from Drive ({drive_cache_archive.name}) to local NVMe ...")
-        subprocess.run(
+        restore_res = subprocess.run(
             ["tar", "-I", "zstd", "-xf", str(drive_cache_archive), "-C", str(LOCAL_UV_CACHE_DIR)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
         )
+        if restore_res.returncode == 0:
+            cache_restored = True
+            pre_cache_sig = _dir_cache_signature(LOCAL_UV_CACHE_DIR)
 
     log("INFO", f"Setting up isolated Python {OPENWEBUI_PYTHON_VERSION} Open WebUI venv at {OPENWEBUI_VENV_DIR} (keeps Colab global packages clean) ...")
     uv_bin = shutil.which("uv")
@@ -1740,23 +1761,27 @@ def ensure_openwebui(base_dir):
         )
 
     if drive_cache_archive and installed_via_uv and LOCAL_UV_CACHE_DIR.exists() and any(LOCAL_UV_CACHE_DIR.iterdir()):
-        local_tmp = Path("/content/openwebui_uv_cache.tmp.tar.zst")
-        drive_tmp = drive_cache_archive.with_suffix(".tmp")
-        try:
-            drive_cache_archive.parent.mkdir(parents=True, exist_ok=True)
-            res = subprocess.run(
-                ["tar", "-I", "zstd -1 -T0", "-cf", str(local_tmp), "-C", str(LOCAL_UV_CACHE_DIR), "."],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
-            if res.returncode == 0 and local_tmp.exists() and local_tmp.stat().st_size > 0:
-                shutil.copyfile(local_tmp, drive_tmp)
-                drive_tmp.replace(drive_cache_archive)
-                log("OK", f"Open WebUI wheel cache archive saved to Drive ({drive_cache_archive.name}).")
-        except Exception as e:
-            drive_tmp.unlink(missing_ok=True)
-            log("WARN", f"Skipping Drive wheel cache sync (non-fatal): {e}")
-        finally:
-            local_tmp.unlink(missing_ok=True)
+        post_cache_sig = _dir_cache_signature(LOCAL_UV_CACHE_DIR)
+        if cache_restored and drive_cache_archive.exists() and post_cache_sig == pre_cache_sig:
+            log("OK", f"Open WebUI wheel cache unchanged ({post_cache_sig[0]} files); skipping Drive re-upload.")
+        else:
+            local_tmp = Path("/content/openwebui_uv_cache.tmp.tar.zst")
+            drive_tmp = drive_cache_archive.with_suffix(".tmp")
+            try:
+                drive_cache_archive.parent.mkdir(parents=True, exist_ok=True)
+                res = subprocess.run(
+                    ["tar", "-I", "zstd -1 -T0", "-cf", str(local_tmp), "-C", str(LOCAL_UV_CACHE_DIR), "."],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
+                if res.returncode == 0 and local_tmp.exists() and local_tmp.stat().st_size > 0:
+                    shutil.copyfile(local_tmp, drive_tmp)
+                    drive_tmp.replace(drive_cache_archive)
+                    log("OK", f"Open WebUI wheel cache archive saved to Drive ({drive_cache_archive.name}).")
+            except Exception as e:
+                drive_tmp.unlink(missing_ok=True)
+                log("WARN", f"Skipping Drive wheel cache sync (non-fatal): {e}")
+            finally:
+                local_tmp.unlink(missing_ok=True)
 
     log("OK", f"Open WebUI ready in isolated Python {OPENWEBUI_PYTHON_VERSION} venv ({OPENWEBUI_VENV_DIR}).")
 

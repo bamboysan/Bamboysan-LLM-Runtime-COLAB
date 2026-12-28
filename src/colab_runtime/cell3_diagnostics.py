@@ -189,11 +189,91 @@ def resolve_benchmark_think(thinking_setting=None, state_thinking_mode=None):
     return None, "Auto (Model Default)"
 
 
+class _InlineThinkParser:
+    """Separates inline <think>...</think> tags emitted inside response chunks cleanly across stream boundaries."""
+    OPEN_TAG = "<think>"
+    CLOSE_TAG = "</think>"
+
+    def __init__(self):
+        self.in_think = False
+        self.saw_think_block = False
+        self.answer_started = False
+        self.buf = ""
+
+    @staticmethod
+    def _partial_tag_len(text, tag):
+        max_k = min(len(text), len(tag) - 1)
+        for k in range(max_k, 0, -1):
+            if text.endswith(tag[:k]):
+                return k
+        return 0
+
+    def feed(self, chunk):
+        if not chunk:
+            return "", ""
+        self.buf += chunk
+        think_parts, ans_parts = [], []
+        while self.buf:
+            if self.in_think:
+                idx = self.buf.find(self.CLOSE_TAG)
+                if idx != -1:
+                    if idx > 0:
+                        think_parts.append(self.buf[:idx])
+                    self.buf = self.buf[idx + len(self.CLOSE_TAG):]
+                    self.in_think = False
+                    continue
+                hold = self._partial_tag_len(self.buf, self.CLOSE_TAG)
+                emit = self.buf[:-hold] if hold else self.buf
+                if emit:
+                    think_parts.append(emit)
+                self.buf = self.buf[-hold:] if hold else ""
+                break
+            else:
+                idx = self.buf.find(self.OPEN_TAG)
+                if idx != -1:
+                    before = self.buf[:idx]
+                    if before:
+                        if not self.answer_started and self.saw_think_block:
+                            before = before.lstrip()
+                        if before:
+                            self.answer_started = True
+                            ans_parts.append(before)
+                    self.buf = self.buf[idx + len(self.OPEN_TAG):]
+                    self.in_think = True
+                    self.saw_think_block = True
+                    continue
+                hold = self._partial_tag_len(self.buf, self.OPEN_TAG)
+                emit = self.buf[:-hold] if hold else self.buf
+                if emit:
+                    if not self.answer_started and self.saw_think_block:
+                        emit = emit.lstrip()
+                    if emit:
+                        self.answer_started = True
+                        ans_parts.append(emit)
+                self.buf = self.buf[-hold:] if hold else ""
+                break
+        return "".join(think_parts), "".join(ans_parts)
+
+    def flush(self):
+        if not self.buf:
+            return "", ""
+        rem = self.buf
+        self.buf = ""
+        if self.in_think:
+            return rem, ""
+        if not self.answer_started and self.saw_think_block:
+            rem = rem.lstrip()
+        if rem:
+            self.answer_started = True
+        return "", rem
+
+
 def run_benchmark(model_tag, max_tokens, thinking_setting=None, state_thinking_mode=None):
     """
     Runs a non-timed warm-up request followed by a streaming /api/generate benchmark.
-    Evaluates the model with its configured/native sampling (no forced temperature=0.0)
-    and measures dual TTFT (first token / thinking vs first visible answer).
+    Evaluates the model with its configured/native sampling (no forced temperature=0.0),
+    tracks dual TTFT across both Ollama 'thinking' fields and inline <think>...</think>
+    response blocks, and detects Ollama queue wait time under concurrent load.
     """
     think_flag, think_label = resolve_benchmark_think(thinking_setting, state_thinking_mode)
     print(f"[BENCHMARK] Warming up and testing model '{model_tag}' (max {max_tokens} tokens | {think_label}) ...", flush=True)
@@ -238,6 +318,7 @@ def run_benchmark(model_tag, max_tokens, thinking_setting=None, state_thinking_m
         ttft_answer_s = None
         thinking_chars = 0
         answer_chars = 0
+        parser = _InlineThinkParser()
         final_event = {}
         with urllib.request.urlopen(req, timeout=300) as resp:
             for raw in resp:
@@ -250,19 +331,34 @@ def run_benchmark(model_tag, max_tokens, thinking_setting=None, state_thinking_m
                 now_elapsed = time.perf_counter() - t_start
                 t_chunk = ev.get("thinking") or ""
                 r_chunk = ev.get("response") or ""
-                if t_chunk:
-                    thinking_chars += len(t_chunk)
+                inline_t, inline_a = parser.feed(r_chunk)
+                all_t = t_chunk + inline_t
+                if all_t:
+                    thinking_chars += len(all_t)
                     if ttft_thinking_s is None:
                         ttft_thinking_s = now_elapsed
                     if ttft_first_s is None:
                         ttft_first_s = now_elapsed
-                if r_chunk:
-                    answer_chars += len(r_chunk)
+                if inline_a:
+                    answer_chars += len(inline_a)
                     if ttft_answer_s is None:
                         ttft_answer_s = now_elapsed
                     if ttft_first_s is None:
                         ttft_first_s = now_elapsed
                 if ev.get("done"):
+                    fl_t, fl_a = parser.flush()
+                    if fl_t:
+                        thinking_chars += len(fl_t)
+                        if ttft_thinking_s is None:
+                            ttft_thinking_s = now_elapsed
+                        if ttft_first_s is None:
+                            ttft_first_s = now_elapsed
+                    if fl_a:
+                        answer_chars += len(fl_a)
+                        if ttft_answer_s is None:
+                            ttft_answer_s = now_elapsed
+                        if ttft_first_s is None:
+                            ttft_first_s = now_elapsed
                     final_event = ev
                     break
         wall_s = time.perf_counter() - t_start
@@ -299,7 +395,8 @@ def run_benchmark(model_tag, max_tokens, thinking_setting=None, state_thinking_m
         return {"ok": False, "model": model_tag, "error": "Benchmark stream ended without completion status."}
 
     wall_s = res["wall_s"]
-    ttft_first_ms = round((res["ttft_first_s"] if res["ttft_first_s"] is not None else wall_s) * 1000, 1)
+    ttft_first_s = res["ttft_first_s"] if res["ttft_first_s"] is not None else wall_s
+    ttft_first_ms = round(ttft_first_s * 1000, 1)
     ttft_thinking_ms = round(res["ttft_thinking_s"] * 1000, 1) if res["ttft_thinking_s"] is not None else None
     ttft_answer_ms = round(res["ttft_answer_s"] * 1000, 1) if res["ttft_answer_s"] is not None else None
     thinking_chars = res["thinking_chars"]
@@ -312,10 +409,24 @@ def run_benchmark(model_tag, max_tokens, thinking_setting=None, state_thinking_m
     e_ns = int(final_event.get("eval_duration") or 0)
     load_ns = int(final_event.get("load_duration") or 0)
 
-    prefill_tps = round(p_cnt / (p_ns / 1e9), 2) if p_ns > 0 else 0.0
-    eval_tps = round(e_cnt / (e_ns / 1e9), 2) if e_ns > 0 else 0.0
+    load_s = load_ns / 1e9
+    prompt_s = p_ns / 1e9
+    eval_s = e_ns / 1e9
+    compute_s = load_s + prompt_s + eval_s
+    queue_wait_s = 0.0
+    if compute_s > 0:
+        wall_excess = max(0.0, wall_s - compute_s)
+        ttft_excess = max(0.0, ttft_first_s - (load_s + prompt_s))
+        queue_wait_s = min(wall_excess, ttft_excess)
+    queue_wait_ms = round(queue_wait_s * 1000, 1)
+    concurrent_load = queue_wait_ms >= 1000.0
+    compute_ttft_ms = round(max(0.0, ttft_first_ms - queue_wait_ms), 1)
+
+    prefill_tps = round(p_cnt / prompt_s, 2) if p_ns > 0 else 0.0
+    eval_tps = round(e_cnt / eval_s, 2) if e_ns > 0 else 0.0
     ans_str = f"{ttft_answer_ms} ms" if ttft_answer_ms is not None else "exhausted in thinking"
-    print(f"  [OK] Completed: TTFT first {ttft_first_ms} ms | TTFT answer {ans_str} | Prefill {prefill_tps} tok/s | Generation {eval_tps} tok/s", flush=True)
+    q_tag = f" | Queue wait {queue_wait_ms} ms" if concurrent_load else ""
+    print(f"  [OK] Completed: TTFT first {ttft_first_ms} ms | TTFT answer {ans_str}{q_tag} | Prefill {prefill_tps} tok/s | Generation {eval_tps} tok/s", flush=True)
     return {
         "ok": True,
         "model": model_tag,
@@ -325,6 +436,9 @@ def run_benchmark(model_tag, max_tokens, thinking_setting=None, state_thinking_m
         "ttft_first_ms": ttft_first_ms,
         "ttft_thinking_ms": ttft_thinking_ms,
         "ttft_answer_ms": ttft_answer_ms,
+        "queue_wait_ms": queue_wait_ms,
+        "compute_ttft_ms": compute_ttft_ms,
+        "concurrent_load": concurrent_load,
         "thinking_chars": thinking_chars,
         "answer_chars": answer_chars,
         "thinking_exhausted": thinking_exhausted,
@@ -487,6 +601,18 @@ def run_telemetry():
                 ("TTFT (First Answer)", ttft_ans_val),
                 ("Total output / Elapsed", f"{bench['eval_tokens']} tokens in {bench['total_s']}s")
             ]
+            if bench.get("concurrent_load"):
+                bench_rows.insert(7, (
+                    "Queue wait (concurrent load)",
+                    {
+                        "text": f"{bench['queue_wait_ms']} ms (est. pure prefill+load TTFT: {bench['compute_ttft_ms']} ms)",
+                        "badge": ("CONCURRENT LOAD", "warn")
+                    }
+                ))
+                notes.append(
+                    f"Benchmark waited {round(bench['queue_wait_ms'] / 1000.0, 2)}s in Ollama's queue behind another active request. "
+                    "Pause concurrent Web UI/API traffic to measure idle TTFT."
+                )
             if bench.get("thinking_exhausted"):
                 notes.append("Entire BENCHMARK_TOKENS budget was consumed inside thinking without reaching a final answer. Increase BENCHMARK_TOKENS or set BENCHMARK_THINKING to Thinking OFF.")
         else:
