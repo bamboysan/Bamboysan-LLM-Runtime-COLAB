@@ -16,7 +16,7 @@ Production-grade managed Ollama LLM runtime for Google Colab. Designed for high-
 
 - [Architecture Overview](#architecture-overview)
 - [Supported Model Formats & Input Examples](#supported-model-formats--input-examples)
-- [Inference Parameter Presets](#inference-parameter-presets)
+- [Inference Parameter Modes, Thinking Control & Context Sizing](#inference-parameter-modes-thinking-control--context-sizing)
 - [Public Tunnel Providers](#public-tunnel-providers)
 - [Quick Start](#quick-start)
 - [Google Drive Workspace Layout](#google-drive-workspace-layout)
@@ -35,17 +35,18 @@ Google Colab GPU Runtime
 |
 |-- Cell 1: Ollama Engine & Model Manager
 |     |-- Google Drive Workspace, GPU Detection & Anti-Disconnect Keep-Alive
-|     |-- Optimized Ollama Server (Flash Attention, q8_0 KV Cache, Native/Fixed Context, Physical-Core num_thread)
+|     |-- Optimized Ollama Server (Flash Attention, q8_0 KV Cache, Auto Fit VRAM / Native / Fixed Context, Physical-Core num_thread)
 |     |-- Universal Model Downloader (Ollama, Single GGUF, Sharded GGUF + Auto-Merge, Safetensors, max_workers=16)
 |     |-- Zero-Copy Local NVMe GGUF Registration (/api/create + HF lfs.sha256) & 3-Layer Skip-If-Installed Re-Runs
 |     |-- On-Demand HF Quantization Inspector & Optional mmproj Vision / LoRA Adapter Attachment
-|     |-- Fast In-Place Modelfile Tuning (Coding Agent / Chat Bot / Custom Presets, GPU Offload, System Prompt)
-|     |-- Architecture-Aware VRAM Analysis & Active Model VRAM Preloading
+|     |-- Native-First Modelfile Tuning (Model Default Native / Custom Manual + presence/frequency penalty, THINKING_MODE, GPU Offload)
+|     |-- Hybrid-Attention-Aware VRAM Analysis & Active Model VRAM Preloading
 |
 |-- Cell 2: Service Gateway (Runs One Exclusive Service at a Time)
 |     |-- Option A: URL Tunnel
-|     |     |-- Local API Gateway (Port 11435): Constant-Time API Key Auth,
-|     |     |   Sliding-Window Rate Limiting (RPM), Zero-Buffer SSE Streaming, Per-Key Metrics
+|     |     |-- Local API Gateway (Port 11435): Constant-Time API Key Auth, Sliding-Window Rate Limiting (RPM),
+|     |     |   THINKING_MODE Pass-Through (Client Override Priority + HTTP 400 Fallback), Zero-Buffer SSE Streaming,
+|     |     |   Categorized Per-Key Error Metrics (4xx / 5xx / 499 Disconnect / 429)
 |     |     |-- Resilient Tunnels: TryCloudflare (Auto-Fallback localhost.run),
 |     |     |   localhost.run SSH, Cloudflare Named Tunnel, or Ngrok
 |     |     |-- Background Tunnel Watchdog (45s Auto-Reconnect)
@@ -57,11 +58,11 @@ Google Colab GPU Runtime
 |     |     |-- Incremental Markdown & JSON Conversation Export to Google Drive
 |
 |-- Cell 3: Telemetry, Benchmark & Diagnostics (Optional On-Demand Console)
-      |-- Live Service Health (Ollama, Gateway, LibreChat, Tunnels, Watchdog, Backup Status)
+      |-- Live Service Health (Ollama, Parameter Mode, Thinking Mode, Gateway, LibreChat, Tunnels, Watchdog, Backup Status)
       |-- GPU Metrics (VRAM, Utilization, Temperature, Power), RAM, CPU Load, NVMe & Drive Space
       |-- Active VRAM vs CPU Offload Split Inspector (/api/ps)
-      |-- One-Click Streaming Benchmark (TTFT, Prefill tok/s, Generation tok/s)
-      |-- Per-Key API Gateway Usage Summary, Log Tail Viewer & Sanitized Diagnostics JSON Export
+      |-- Warm-Up-Stabilized Streaming Benchmark (Dual TTFT: First Token/Thinking vs First Answer, Prefill tok/s, Eval tok/s)
+      |-- Categorized Per-Key API Gateway Usage Summary, Log Tail Viewer & Sanitized Diagnostics JSON Export
 ```
 
 ---
@@ -70,11 +71,12 @@ Google Colab GPU Runtime
 
 - **Zero-Friction Universal Model Ingestion**: Handles Ollama registry tags, single-file GGUF, **sharded multi-file GGUF** (`00001-of-0000N` -- automatically downloads all shards with `max_workers=16`, merges via prebuilt `llama-gguf-split --merge`, and deletes raw shards immediately), **Hugging Face Safetensors** (`config.json` + `*.safetensors` + tokenizer), external `.gguf` links, and local/Drive models. Supports modern MoE and sparse N-gram architectures via always-latest Ollama releases.
 - **Zero-Copy GGUF Registration & Skip-If-Installed Re-Runs**: On local NVMe storage, GGUF models are registered directly into Ollama via atomic move (`os.replace`) or hardlink (`os.link`) + `HEAD /api/blobs` verification + `POST /api/create` (reusing Hugging Face `lfs.sha256` metadata to skip local re-hashing on single GGUF files and cutting peak registration disk space from 2x to 1x, with automatic rollback and CLI fallback). Re-running Cell 1 automatically skips already-installed models via 3-layer detection (`MODEL_ALIAS`, persisted `source_tag_map`, and pre-download tag prediction) and skips redundant Ollama restarts when server env settings are unchanged.
-- **Instant In-Place Parameter Tuning**: Changing `DEFAULT_CONTEXT_LENGTH`, `PARAMETER_PRESET`, or `SYSTEM_PROMPT` updates installed models in about 1 second via `FROM <model_tag>` without re-hashing model weight blobs (and skips `ollama create` completely in 0 seconds when parameters already match).
+- **Instant In-Place Parameter Tuning (`Model Default (Native)` First)**: Defaults to `PARAMETER_MODE = "Model Default (Native)"` so modern reasoning and chat models keep their official native sampling defaults and honor client-side overrides without hardcoded preset distortion. Switching back from `Custom (Manual)` cleanly strips prior sampling overrides while preserving `TEMPLATE` and `ADAPTER`. Changing runtime settings updates models in about 1 second via `FROM <model_tag>` (or skips in 0 seconds when unchanged).
+- **Hybrid-Attention-Aware `Auto (Fit VRAM)` Context Sizing**: `DEFAULT_CONTEXT_LENGTH = "Auto (Fit VRAM)"` (default) detects hybrid linear/SSM/DeltaNet and sliding-window architectures (`head_count_kv` arrays, `full_attention_interval`, `sliding_window`) to estimate KV cache accurately and pick the largest safe context tier within 90% GPU VRAM (or a balanced `32768`/`16384` tier on CPU-offloaded models so KV cache never steals excessive GPU weight residency). `Default` remains available for full uncapped native context.
 - **On-Demand Hugging Face Quantization Inspector**: Enable `INSPECT_HF_QUANTIZATIONS` in Cell 1 to inspect any Hugging Face repository without downloading -- displays all available quantizations sorted by size, shard counts, GPU VRAM fit estimates, and copy-ready `hf.co/owner/repo:<quant>` tags.
 - **Optional Vision (`mmproj`) & LoRA Adapter Control**: Auxiliary `mmproj` and LoRA GGUF files are filtered out of base-model selection by default to prevent accidental mismatches. Enable `INCLUDE_MMPROJ_VISION` or `INCLUDE_LORA_ADAPTER` whenever you want them downloaded and attached via Modelfile (`FROM <mmproj>` / `ADAPTER <lora>`), with staged automatic fallback to base-only import if Ollama rejects an auxiliary file.
-- **Native Model Context (`Default`)**: Uses each model's true native context length extracted from GGUF metadata (prioritizing primary text architecture on multimodal models) without artificial server-side caps, while still supporting custom fixed context caps.
-- **Commercial-Grade API Gateway**: Secures Ollama behind constant-time `hmac.compare_digest` API key verification (`Authorization: Bearer` or `X-API-Key`), per-key sliding-window rate limiting (`HTTP 429` with `Retry-After` and `X-RateLimit-*` headers), zero-buffer SSE/NDJSON streaming, local NVMe live logs, non-blocking metrics flushing, and persisted usage metrics.
+- **Commercial-Grade API Gateway with `THINKING_MODE` Pass-Through & Categorized Metrics**: Secures Ollama behind constant-time `hmac.compare_digest` API key verification (`Authorization: Bearer` or `X-API-Key`), per-key sliding-window rate limiting (`HTTP 429` with `Retry-After` and `X-RateLimit-*` headers), optional `THINKING_MODE` default injection (preserving explicit client overrides and retrying unmodified on HTTP 400), zero-buffer SSE/NDJSON streaming (preserving `reasoning_content`/`thinking`), and per-key error breakdowns (`err_4xx`, `err_5xx`, `err_disconnect`/499, `rate_limited_429`).
+- **Warm-Up-Stabilized Dual-TTFT Benchmark**: Cell 3 runs a non-timed warm-up request before streaming the timed benchmark using the model's true configured/native sampling (no forced `temperature=0.0`), reporting both **TTFT (First Token / Thinking)** and **TTFT (First Answer)** and flagging when the token budget is exhausted inside thinking.
 - **Clean Native Colab Output**: Icon-free, structured plain-text terminal reports that adapt automatically to Google Colab Light and Dark themes (no custom blue HTML/CSS panels), displaying clickable HTTPS URLs, API keys, credentials, cURL commands, OpenAI Python SDK snippets, and IDE JSON configs.
 
 ---
@@ -95,15 +97,34 @@ Enter one or more comma-separated entries into `DOWNLOAD_MODELS` in Cell 1:
 
 ---
 
-## Inference Parameter Presets
+## Inference Parameter Modes, Thinking Control & Context Sizing
 
-Select `PARAMETER_PRESET` in Cell 1 Section 3 (`GPU_OFFLOAD_LAYERS`, `BATCH_SIZE`, `MAX_OUTPUT_TOKENS`, and `SYSTEM_PROMPT` apply across all presets):
+Configure these options in Cell 1 Sections 2 & 3 (`GPU_OFFLOAD_LAYERS`, `BATCH_SIZE`, `MAX_OUTPUT_TOKENS`, and `SYSTEM_PROMPT` apply in all modes):
 
-| Preset | `temperature` | `top_p` | `top_k` | `min_p` | `repeat_penalty` | `repeat_last_n` | Best For |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Coding Agent` (default) | `0.15` | `0.85` | `30` | `0.05` | `1.05` | `64` | Code generation, diffs, JSON, tool calling, deterministic agents |
-| `Chat Bot` | `0.70` | `0.90` | `40` | `0.05` | `1.12` | `256` | Natural conversation, writing, reduced repetition |
-| `Custom (Manual)` | Manual | Manual | Manual | Manual | Manual | Manual | Full manual control via Cell 1 sliders and inputs |
+### Parameter Mode (`PARAMETER_MODE`)
+
+| Mode | Injected Modelfile Parameters | Best For |
+| :--- | :--- | :--- |
+| `Model Default (Native)` (default) | Runtime only (`num_ctx`, `num_gpu`, `num_batch`, `num_thread`, `num_predict`) + optional `SYSTEM_PROMPT`. Sampling keys are NOT injected and prior custom overrides are cleanly stripped while preserving `TEMPLATE` and `ADAPTER`. | Reasoning/thinking models, coding agents, and multi-model workspaces where each model or IDE controls its own optimal sampling |
+| `Custom (Manual)` | Runtime keys + manual `temperature`, `top_p`, `top_k`, `min_p`, `repeat_penalty`, `repeat_last_n`, `presence_penalty`, `frequency_penalty` | Enforcing fixed server-side sampling parameters across all clients |
+
+### Thinking Mode (`THINKING_MODE`)
+
+| Mode | API Gateway Behavior (Cell 2) |
+| :--- | :--- |
+| `Auto (Model Default)` (default) | Forwards request bodies completely untouched |
+| `Thinking ON (Full Reasoning)` | Injects default `think: true` (Ollama `/api/chat`, `/api/generate`) and `think: true` + `chat_template_kwargs.enable_thinking: true` (`/v1/chat/completions`) when the client did not specify `think`, `reasoning_effort`, or `enable_thinking` |
+| `Thinking OFF (Fast Direct)` | Injects default `think: false` / `enable_thinking: false` using the same client-override precedence |
+
+Explicit client values (`think`, `reasoning_effort`, or `chat_template_kwargs.enable_thinking`) always take priority and are never overwritten. If upstream Ollama returns `HTTP 400` on a model that does not support thinking flags, the gateway automatically retries once with the unmodified body.
+
+### Context Length (`DEFAULT_CONTEXT_LENGTH`)
+
+- `Auto (Fit VRAM)` (default): Uses hybrid-attention-aware KV cache estimation (`head_count_kv` per-layer lists, `full_attention_interval`, `sliding_window`) with `KV_CACHE_TYPE = "q8_0"` to select the largest candidate tier (`4096` to `262144`, clamped to model native context) fitting within 90% of GPU VRAM (minimum `8192` when native context allows). When model weights exceed GPU VRAM (hybrid CPU offload), automatically selects a balanced `32768` (if KV <= 2.5 GB) or `16384` tier so KV cache does not crowd weights off the GPU.
+- `Default`: Uses each model's full uncapped native context length.
+- Fixed integer (`4096` .. `262144` or custom): Caps `num_ctx` at the specified value (clamped to native context).
+
+> **Streaming over Cloudflare / TryCloudflare**: Cloudflare tunnels enforce an idle read timeout (about 100 seconds) on non-streaming HTTP requests. Always enable `stream: true` in coding agents, IDEs, and OpenAI SDK clients to prevent `524`/`499` disconnects during long reasoning chains.
 
 ---
 
@@ -136,11 +157,11 @@ Select `TUNNEL_METHOD` in Cell 2 Section 2:
 | `NGROK_AUTH_TOKEN` | Ngrok tunnels | Read automatically when `NGROK_AUTH_TOKEN` is blank |
 
 4. **Run Cell 1 (Ollama Engine & Model Manager)**
-   Choose a parameter preset (`Coding Agent`, `Chat Bot`, or `Custom (Manual)`), enter one or more model identifiers in `DOWNLOAD_MODELS` (optionally enable `INSPECT_HF_QUANTIZATIONS` first to check available quantizations and VRAM fit), and run Cell 1. Re-running Cell 1 later to change `DEFAULT_CONTEXT_LENGTH` or `PARAMETER_PRESET` automatically skips already-installed models and applies updated parameters in place (use `REMOVE_OLLAMA_MODELS` if you want to force a fresh re-download).
+   Keep `PARAMETER_MODE = "Model Default (Native)"` (or switch to `Custom (Manual)`), choose `THINKING_MODE` and `DEFAULT_CONTEXT_LENGTH` (`Auto (Fit VRAM)` by default), enter one or more model identifiers in `DOWNLOAD_MODELS` (optionally enable `INSPECT_HF_QUANTIZATIONS` first to check available quantizations and VRAM fit), and run Cell 1. Re-running Cell 1 later to change `DEFAULT_CONTEXT_LENGTH`, `PARAMETER_MODE`, or `THINKING_MODE` automatically skips already-installed models and applies updated parameters in place (use `REMOVE_OLLAMA_MODELS` to force a fresh re-download).
 5. **Run Cell 2 (Service Gateway)**
-   Choose `URL Tunnel` or `LibreChat Web UI`, select your tunnel provider, and run Cell 2. Copy the generated endpoint, API key, or credentials from the structured plain-text summary.
+   Choose `URL Tunnel` or `LibreChat Web UI`, select your tunnel provider, and run Cell 2. Copy the generated endpoint, API key, or credentials from the structured plain-text summary (enable `stream: true` in external clients over TryCloudflare/Cloudflare).
 6. **Run Cell 3 (Optional Telemetry & Benchmark)**
-   Run Cell 3 anytime to measure real-world `TTFT`, `prompt tok/s`, and `eval tok/s`, inspect GPU vs CPU layer split (`/api/ps`), view per-key API usage statistics, inspect recent logs, or export a sanitized diagnostics JSON report.
+   Run Cell 3 anytime to measure warm-up-stabilized dual TTFT (`First Token / Thinking` vs `First Answer`), `prompt tok/s`, and `eval tok/s` (optionally overriding `BENCHMARK_THINKING`), inspect GPU vs CPU layer split (`/api/ps`), review categorized per-key API Gateway metrics (`4xx`/`5xx`/`disc/499`/`429`), view recent logs, or export a sanitized diagnostics JSON report.
 
 ---
 
@@ -181,7 +202,7 @@ Every push and pull request is validated automatically via GitHub Actions (`.git
 - Notebook JSON schema integrity, clean metadata/outputs, clean model-agnostic defaults, and Colab `#@param` form syntax across all cells
 - Python AST compilation for Cell 1, Cell 2, Cell 3, and the embedded `GATEWAY_CODE` server
 - Strict icon-free pure ASCII compliance, accidental GFM double-tilde strikethrough guard, and zero hardcoded secrets or stray model remnants
-- Unit tests covering parameter presets (`Coding Agent`, `Chat Bot`, `Custom`), context resolution, physical-core `num_thread`, Flash Attention auto-guard, VRAM fit analysis, `SYSTEM` Modelfile rewriting, single/sharded GGUF & Safetensors parsing, auxiliary `mmproj`/`LoRA` selection, quantization listing, skip-if-installed (`source_tag_map` & tag matching), `parameters_already_match`, zero-copy GGUF registration & rollback, atomic state persistence, `TryCloudflare`/`localhost.run` URL parsers, sliding-window rate limiting, SSE/NDJSON token extraction, API key masking, and telemetry helpers
+- Unit tests covering `PARAMETER_MODE` (`Model Default (Native)` runtime-only vs `Custom (Manual)` with `presence_penalty` and `frequency_penalty` + sampling-override stripping preserving `TEMPLATE`/`ADAPTER`), hybrid-attention `estimate_kv_cache_bytes()` (uniform, per-layer `head_count_kv`, `full_attention_interval`, `sliding_window`), `resolve_num_ctx()` (`Auto (Fit VRAM)` GPU-fit & over-VRAM hybrid, `Default`, fixed), physical-core `num_thread`, Flash Attention auto-guard, VRAM fit analysis, `SYSTEM` Modelfile rewriting, single/sharded GGUF & Safetensors parsing, auxiliary `mmproj`/`LoRA` selection, quantization listing, skip-if-installed (`source_tag_map` & tag matching), zero-copy GGUF registration & rollback, atomic state persistence, `TryCloudflare`/`localhost.run` URL parsers, `THINKING_MODE` gateway pass-through & client-override precedence, sliding-window rate limiting, categorized gateway error metrics (`4xx`/`5xx`/`499`/`429`) & legacy JSON normalization, SSE/NDJSON token extraction, API key masking, and warm-up dual-TTFT Cell 3 benchmarking
 
 Run locally:
 

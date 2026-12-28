@@ -2,6 +2,19 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-28 -- Native Parameter Mode, Thinking Pass-Through, Hybrid-Aware Auto Context & Dual-TTFT Benchmark
+
+### Added
+- **`THINKING_MODE` Pass-Through (Cell 1 + Cell 2 API Gateway)**: Added `THINKING_MODE` (`Auto (Model Default)`, `Thinking ON (Full Reasoning)`, `Thinking OFF (Fast Direct)`) in Cell 1, persisted to state JSON and passed via `GATEWAY_THINKING_MODE` to Cell 2's API Gateway. Injects default `"think"` on `/api/chat` and `/api/generate` and `"think"` + `"chat_template_kwargs.enable_thinking"` on `/v1/chat/completions` without overwriting explicit client overrides (`think`, `reasoning_effort`, `enable_thinking`), retries once unmodified on HTTP `400` for non-thinking models, and preserves `reasoning_content`/`thinking` across streaming SSE and JSON responses.
+- **Hybrid-Attention-Aware `Auto (Fit VRAM)` Context Sizing**: Made `DEFAULT_CONTEXT_LENGTH = "Auto (Fit VRAM)"` the default in Cell 1 while retaining `Default` (full native) and fixed tiers. Upgraded `estimate_kv_cache_bytes()` to recognize per-layer `head_count_kv` arrays (with `0` for linear/SSM layers), `full_attention_interval`, and `sliding_window` architectures, picking the largest candidate tier fitting 90% GPU VRAM (minimum `8192` when native context allows) and keeping CPU-offloaded hybrid models at a balanced `32768`/`16384` tier to maximize GPU weight residency.
+- **Manual Penalty Sliders (`PRESENCE_PENALTY` & `FREQUENCY_PENALTY`)**: Added `presence_penalty` and `frequency_penalty` sliders (`0.0` to `2.0`, step `0.05`) for `Custom (Manual)` mode.
+- **Categorized API Gateway Error Metrics & Streaming Timeout Guidance**: Extended `gateway_usage.json` and Cell 3's usage metrics table with `err_4xx` (`400`-`498` excluding `429`), `err_5xx`, `err_disconnect` (`499`), and `rate_limited_429` (backward-compatible with older Drive metrics files), updated Cell 2 cURL/SDK snippets to use `stream: true`, and added explicit TryCloudflare/Cloudflare ~100s idle timeout guidance.
+- **Warm-Up & Dual-TTFT Benchmark (Cell 3)**: Added `BENCHMARK_THINKING` (`Auto (Follow Cell 1)`, `Thinking ON`, `Thinking OFF`), a non-timed warm-up request (`num_predict: 1`, `keep_alive: -1`) before measurement, separate `TTFT (First Token / Thinking)` and `TTFT (First Answer)` reporting, and thinking-budget exhaustion warnings.
+
+### Changed
+- **Replaced Hardcoded Sampling Presets with `PARAMETER_MODE`**: Removed `Coding Agent` and `Chat Bot` hardcoded presets in favor of `Model Default (Native)` (default, injecting only runtime keys `num_ctx`/`num_gpu`/`num_batch`/`num_thread`/`num_predict` plus optional `SYSTEM_PROMPT`) and `Custom (Manual)` (neutral defaults: `temp=0.7`, `top_p=0.9`, `top_k=40`, `min_p=0.0`, `repeat_penalty=1.0`, `repeat_last_n=64`). Switching back from `Custom (Manual)` or legacy presets to `Model Default (Native)` cleanly strips prior sampling overrides while preserving `TEMPLATE` and `ADAPTER`.
+- **Removed Forced `temperature=0.0` from Cell 3 Benchmark**: Benchmarks now evaluate models with their true configured/native sampling parameters.
+
 ## 2026-12-27 -- Zero-Copy GGUF Import, Skip-If-Installed Re-Runs & Fast Parameter Updates
 
 ### Added

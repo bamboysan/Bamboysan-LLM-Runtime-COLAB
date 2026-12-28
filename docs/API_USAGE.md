@@ -1,6 +1,6 @@
 # API Gateway Usage & Integration
 
-When `SELECT_SERVICE = "URL Tunnel"` is active in Cell 2, the built-in aiohttp **API Gateway** (port `11435`) fronts the local Ollama server (`127.0.0.1:11434`) with authentication, rate limiting, zero-buffer streaming, and per-key usage accounting.
+When `SELECT_SERVICE = "URL Tunnel"` is active in Cell 2, the built-in aiohttp **API Gateway** (port `11435`) fronts the local Ollama server (`127.0.0.1:11434`) with authentication, rate limiting, `THINKING_MODE` pass-through, zero-buffer streaming, and categorized per-key usage accounting.
 
 ---
 
@@ -19,8 +19,8 @@ Keys are stored persistently in Google Drive under `AI_LLM_Workspace/security/ga
 
 | Path | Auth Required | Description |
 | :--- | :--- | :--- |
-| `GET /healthz` | No | Gateway liveness check (`{"status": "ok", "auth": true, "rate_limit_rpm": 60}`) |
-| `GET /metrics` | Yes (or localhost) | Live per-key request, error, 429, latency, and token metrics |
+| `GET /healthz` | No | Gateway liveness check (`{"status": "ok", "auth": true, "rate_limit_rpm": 60, "thinking_mode": "Auto (Model Default)"}`) |
+| `GET /metrics` | Yes (or localhost) | Live per-key request, categorized error (`err_4xx`, `err_5xx`, `err_disconnect`, `rate_limited_429`), latency, and token metrics |
 | `GET /v1/models` | Yes | OpenAI-compatible list of installed models |
 | `POST /v1/chat/completions` | Yes | OpenAI-compatible chat completions (streaming & non-streaming) |
 | `POST /v1/embeddings` | Yes | OpenAI-compatible embeddings |
@@ -38,12 +38,32 @@ Configure `RATE_LIMIT_RPM` in Cell 2 (`0` disables rate limiting). Enforcement u
 
 ---
 
+## Thinking Mode Pass-Through (`THINKING_MODE`)
+
+Set `THINKING_MODE` in Cell 1 Section 3 before launching Cell 2:
+
+- **`Auto (Model Default)`**: Request JSON bodies are forwarded untouched.
+- **`Thinking ON (Full Reasoning)`** / **`Thinking OFF (Fast Direct)`**:
+  - For Ollama native `/api/chat` and `/api/generate`: injects `"think": true/false` only when `"think"` is absent.
+  - For OpenAI-compatible `/v1/chat/completions`: injects `"think": true/false` and merges `"chat_template_kwargs": {"enable_thinking": true/false}` only when the client did not send `"think"`, `"reasoning_effort"`, or `"chat_template_kwargs.enable_thinking"`.
+  - **Client Override Priority**: Explicit client thinking fields are never overwritten.
+  - **Automatic Fallback**: If upstream Ollama responds `HTTP 400` on a model that rejects thinking keys, the gateway automatically retries once with the original unmodified body.
+  - **Reasoning Preservation**: Streaming SSE (`text/event-stream`) and JSON responses are forwarded untouched without stripping `reasoning_content` or `thinking` fields.
+
+---
+
+## Streaming & Cloudflare Idle Timeout
+
+TryCloudflare and Cloudflare tunnels enforce an idle read timeout (about 100 seconds) on non-streaming requests. Reasoning models with long `<think>` chains can exceed 100 seconds before emitting a complete JSON response, causing Cloudflare `524` timeouts and `disc/499` gateway disconnects. Always set **`"stream": true`** in coding agents, IDEs, cURL, and SDK clients.
+
+---
+
 ## Client Examples
 
-### cURL
+### cURL (Streaming)
 
 ```bash
-curl https://your-endpoint/v1/chat/completions \
+curl -N https://your-endpoint/v1/chat/completions \
   -H "Authorization: Bearer sk-your-api-key" \
   -H "Content-Type: application/json" \
   -d '{
@@ -53,7 +73,7 @@ curl https://your-endpoint/v1/chat/completions \
   }'
 ```
 
-### Python (OpenAI SDK)
+### Python (OpenAI SDK, Streaming)
 
 ```python
 from openai import OpenAI
@@ -63,14 +83,19 @@ client = OpenAI(
     api_key="sk-your-api-key",
 )
 
-response = client.chat.completions.create(
+# stream=True prevents Cloudflare ~100s idle timeouts during long thinking chains
+stream = client.chat.completions.create(
     model="your-model:tag",
+    stream=True,
     messages=[{"role": "user", "content": "Summarize REST API best practices."}],
 )
-print(response.choices[0].message.content)
+for chunk in stream:
+    delta = chunk.choices[0].delta
+    if getattr(delta, "content", None):
+        print(delta.content, end="", flush=True)
 ```
 
-### Node.js / TypeScript (OpenAI SDK)
+### Node.js / TypeScript (OpenAI SDK, Streaming)
 
 ```ts
 import OpenAI from "openai";
@@ -80,14 +105,17 @@ const client = new OpenAI({
   apiKey: "sk-your-api-key",
 });
 
-const completion = await client.chat.completions.create({
+const stream = await client.chat.completions.create({
   model: "your-model:tag",
+  stream: true,
   messages: [{ role: "user", content: "Hello" }],
 });
-console.log(completion.choices[0].message.content);
+for await (const chunk of stream) {
+  process.stdout.write(chunk.choices[0]?.delta?.content ?? "");
+}
 ```
 
-### Usage Telemetry
+### Usage Telemetry & Error Breakdown
 
 Aggregated per-key metrics are flushed every 15 seconds (and on clean shutdown) to:
 
@@ -95,13 +123,13 @@ Aggregated per-key metrics are flushed every 15 seconds (and on clean shutdown) 
 <DRIVE_WORKSPACE>/logs/gateway_usage.json
 ```
 
-Raw keys are never written to metrics files; each key is represented by a masked identifier (`sk-xxx...xxxx#<sha256_prefix>`). Run **Cell 3** to inspect live usage metrics directly in Colab.
+Each masked key tracks `requests`, `errors`, `err_4xx` (`400`-`498` excluding `429`), `err_5xx` (`500`-`599`), `err_disconnect` (`499` client disconnect or Cloudflare idle timeout), `rate_limited_429`, `prompt_tokens`, `completion_tokens`, and `avg_latency_s`. Raw keys are never written to metrics files; each key is represented by a masked identifier (`sk-xxx...xxxx#<sha256_prefix>`). Run **Cell 3** to inspect live usage metrics directly in Colab.
 
 ---
 
 ## Coding Agent & IDE Integrations
 
-When using an AI coding agent, select **`PARAMETER_PRESET = "Coding Agent"`** in Cell 1 (`temperature=0.15`, `top_p=0.85`, `top_k=30`, `min_p=0.05`, `repeat_penalty=1.05`, `repeat_last_n=64`) and keep **`DEFAULT_CONTEXT_LENGTH = "Default"`** (or at least `32768`+ if capping VRAM) so tool calls, diffs, and large code files stay accurate.
+When using an AI coding agent or modern reasoning model, keep **`PARAMETER_MODE = "Model Default (Native)"`** in Cell 1 so the model uses its native sampling defaults and honors per-request client overrides, keep **`DEFAULT_CONTEXT_LENGTH = "Auto (Fit VRAM)"`** (or `"Default"` when your GPU has ample headroom), set **`THINKING_MODE`** as desired, and ensure streaming is enabled in your client.
 
 ### Cline / Roo Code (VS Code)
 

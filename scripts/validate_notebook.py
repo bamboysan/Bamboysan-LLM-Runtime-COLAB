@@ -65,6 +65,7 @@ def main():
     for forbidden in (
         "sillytavern", "danbooru", "wd-eva02", "PRESET_CATALOG",
         "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
+        "PARAMETER_PRESETS", "PARAMETER_PRESET =", '"Coding Agent"', '"Chat Bot"',
         "qwen3:8b", "llama3:latest", "qwen4", "ultronforge", "sc117", "bamboyid",
         "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)",
         "v2.1", "v2.0", "APP_VERSION", "APP_BRAND", "/2.1",
@@ -97,40 +98,51 @@ def main():
     validate_colab_params(c2, "Cell 2")
     validate_colab_params(c3, "Cell 3")
 
-    # 6. Cell 1 unit tests (including Coding Agent / Chat Bot / Custom presets)
+    # 6. Cell 1 unit tests (PARAMETER_MODE, THINKING_MODE, hybrid KV cache, Auto Fit VRAM)
     assert ns1["DOWNLOAD_MODELS"] == "" and ns1["HF_TOKEN_INPUT"] == "" and ns1["MODEL_ALIAS"] == "" and ns1["REMOVE_OLLAMA_MODELS"] == ""
-    assert ns1["resolve_fixed_context"]() is None
+    assert ns1["DEFAULT_CONTEXT_LENGTH"] == "Auto (Fit VRAM)"
+    assert ns1["resolve_fixed_context"]() == "auto"
     assert ns1["KV_CACHE_TYPE"] == "q8_0"
-    assert "repeat_last_n" in ns1["MANAGED_PARAM_KEYS"]
-    assert "num_predict" in ns1["MANAGED_PARAM_KEYS"]
-    assert "num_thread" in ns1["MANAGED_PARAM_KEYS"]
+    assert ns1["PARAMETER_MODE"] == "Model Default (Native)"
+    assert ns1["THINKING_MODE"] == "Auto (Model Default)"
+    assert ns1["resolve_thinking_mode"]() == "Auto (Model Default)"
+    assert "PARAMETER_PRESETS" not in ns1
+    assert set(ns1["RUNTIME_PARAM_KEYS"]) == {"num_ctx", "num_gpu", "num_batch", "num_thread", "num_predict"}
+    assert set(ns1["SAMPLING_PARAM_KEYS"]) == {
+        "temperature", "top_p", "top_k", "min_p",
+        "repeat_penalty", "repeat_last_n", "presence_penalty", "frequency_penalty"
+    }
+    assert ns1["MANAGED_PARAM_KEYS"] == ns1["RUNTIME_PARAM_KEYS"] + ns1["SAMPLING_PARAM_KEYS"]
     assert ns1["detect_physical_cpu_cores"]() >= 1
     assert ns1["parse_int"]("64.0", "REPEAT_LAST_N") == 64
     assert ns1["parse_int"]("16,384", "DEFAULT_CONTEXT_LENGTH") == 16384
 
     ns1["FLASH_ATTENTION"] = False
     ns1["KV_CACHE_TYPE"] = "q8_0"
-    env_guarded = ns1["build_ollama_env"]({"models": Path("/tmp/m")}, None)
+    env_guarded = ns1["build_ollama_env"]({"models": Path("/tmp/m")}, "auto")
     assert env_guarded["OLLAMA_FLASH_ATTENTION"] == "1"
+    assert "OLLAMA_CONTEXT_LENGTH" not in env_guarded
+    env_fixed = ns1["build_ollama_env"]({"models": Path("/tmp/m")}, 32768)
+    assert env_fixed["OLLAMA_CONTEXT_LENGTH"] == "32768"
     ns1["FLASH_ATTENTION"] = True
 
-    bp, preset = ns1["get_base_params"]()
-    assert preset == "Coding Agent" and bp["num_thread"] >= 1
-    assert bp["temperature"] == 0.15 and bp["top_p"] == 0.85 and bp["top_k"] == 30
-    assert bp["min_p"] == 0.05 and bp["repeat_penalty"] == 1.05 and bp["repeat_last_n"] == 64 and bp["num_predict"] == -1
+    # PARAMETER_MODE = "Model Default (Native)" returns ONLY runtime keys (no sampling keys)
+    bp_native, mode_native = ns1["get_base_params"]()
+    assert mode_native == "Model Default (Native)" and bp_native["num_thread"] >= 1
+    assert set(bp_native.keys()) == {"num_gpu", "num_batch", "num_thread", "num_predict"}
+    assert all(k not in bp_native for k in ns1["SAMPLING_PARAM_KEYS"])
 
-    ns1["PARAMETER_PRESET"] = "Chat Bot"
-    bp_chat, preset_chat = ns1["get_base_params"]()
-    assert preset_chat == "Chat Bot"
-    assert bp_chat["temperature"] == 0.7 and bp_chat["top_p"] == 0.9 and bp_chat["top_k"] == 40
-    assert bp_chat["min_p"] == 0.05 and bp_chat["repeat_penalty"] == 1.12 and bp_chat["repeat_last_n"] == 256
-
-    ns1["PARAMETER_PRESET"] = "Custom (Manual)"
-    ns1["TEMPERATURE"] = 0.42
+    # PARAMETER_MODE = "Custom (Manual)" returns runtime + all 8 sampling keys including presence & frequency penalty
+    ns1["PARAMETER_MODE"] = "Custom (Manual)"
+    ns1["TEMPERATURE"] = 0.65
     ns1["REPEAT_LAST_N"] = "128"
-    bp_custom, preset_custom = ns1["get_base_params"]()
-    assert preset_custom == "Custom (Manual)"
-    assert bp_custom["temperature"] == 0.42 and bp_custom["repeat_last_n"] == 128
+    ns1["PRESENCE_PENALTY"] = 0.35
+    ns1["FREQUENCY_PENALTY"] = 0.2
+    bp_custom, mode_custom = ns1["get_base_params"]()
+    assert mode_custom == "Custom (Manual)"
+    assert bp_custom["temperature"] == 0.65 and bp_custom["repeat_last_n"] == 128
+    assert bp_custom["presence_penalty"] == 0.35 and bp_custom["frequency_penalty"] == 0.2
+    assert all(k in bp_custom for k in ns1["SAMPLING_PARAM_KEYS"])
 
     ns1["REPEAT_LAST_N"] = "-5"
     try:
@@ -139,7 +151,10 @@ def main():
     except ns1["RuntimeSetupError"]:
         pass
     ns1["REPEAT_LAST_N"] = "64"
-    ns1["PARAMETER_PRESET"] = "Coding Agent"
+    ns1["PRESENCE_PENALTY"] = 0.0
+    ns1["FREQUENCY_PENALTY"] = 0.0
+    ns1["TEMPERATURE"] = 0.7
+    ns1["PARAMETER_MODE"] = "Model Default (Native)"
 
     ns1["MAX_OUTPUT_TOKENS"] = "0"
     try:
@@ -150,6 +165,13 @@ def main():
     ns1["MAX_OUTPUT_TOKENS"] = "4096"
     assert ns1["get_base_params"]()[0]["num_predict"] == 4096
     ns1["MAX_OUTPUT_TOKENS"] = "-1"
+
+    ns1["DEFAULT_CONTEXT_LENGTH"] = "Default"
+    assert ns1["resolve_fixed_context"]() is None
+    ns1["DEFAULT_CONTEXT_LENGTH"] = "32768"
+    assert ns1["resolve_fixed_context"]() == 32768
+    ns1["DEFAULT_CONTEXT_LENGTH"] = "Auto (Fit VRAM)"
+    assert ns1["resolve_fixed_context"]() == "auto"
 
     buf1 = io.StringIO()
     with redirect_stdout(buf1):
@@ -185,8 +207,97 @@ def main():
     assert ns1["resolve_num_ctx"](131072, None) == 131072
     assert ns1["resolve_num_ctx"](32768, 65536) == 32768
 
+    # estimate_kv_cache_bytes: standard uniform, per-layer head_count_kv list, full_attention_interval, sliding window
+    kv_uni, pt_uni, meta_uni = ns1["estimate_kv_cache_bytes"](show_mm, 32768, "q8_0", 1)
+    assert meta_uni["hybrid"] is False and meta_uni["full_attn_layers"] == 48 and kv_uni > 0 and pt_uni > 0
+
+    show_hybrid_list = {
+        "model_info": {
+            "general.architecture": "hybridnet",
+            "hybridnet.context_length": 262144,
+            "hybridnet.block_count": 40,
+            "hybridnet.embedding_length": 2048,
+            "hybridnet.attention.head_count_kv": [0, 0, 0, 4] * 10,
+            "hybridnet.attention.key_length": 128,
+            "hybridnet.attention.value_length": 128,
+        }
+    }
+    show_uniform_40 = {
+        "model_info": {
+            "general.architecture": "hybridnet",
+            "hybridnet.context_length": 262144,
+            "hybridnet.block_count": 40,
+            "hybridnet.embedding_length": 2048,
+            "hybridnet.attention.head_count_kv": 4,
+            "hybridnet.attention.key_length": 128,
+            "hybridnet.attention.value_length": 128,
+        }
+    }
+    kv_hl, pt_hl, meta_hl = ns1["estimate_kv_cache_bytes"](show_hybrid_list, 131072, "q8_0", 1)
+    kv_u40, pt_u40, _ = ns1["estimate_kv_cache_bytes"](show_uniform_40, 131072, "q8_0", 1)
+    assert meta_hl["hybrid"] is True and meta_hl["full_attn_layers"] == 10 and meta_hl["linear_layers"] == 30
+    assert abs(pt_hl - pt_u40 / 4.0) < 1e-3 and kv_hl < kv_u40 * 0.4
+
+    show_hybrid_interval = {
+        "model_info": {
+            "general.architecture": "deltanet",
+            "deltanet.context_length": 262144,
+            "deltanet.block_count": 40,
+            "deltanet.embedding_length": 2048,
+            "deltanet.full_attention_interval": 4,
+            "deltanet.attention.head_count_kv": 4,
+            "deltanet.attention.key_length": 128,
+            "deltanet.attention.value_length": 128,
+        }
+    }
+    kv_hi, pt_hi, meta_hi = ns1["estimate_kv_cache_bytes"](show_hybrid_interval, 131072, "q8_0", 1)
+    assert meta_hi["hybrid"] is True and meta_hi["full_attn_layers"] == 10 and meta_hi["linear_layers"] == 30
+    assert abs(pt_hi - pt_hl) < 1e-3 and kv_hi == kv_hl
+
+    show_sliding = {
+        "model_info": {
+            "general.architecture": "gemma3",
+            "gemma3.context_length": 131072,
+            "gemma3.block_count": 48,
+            "gemma3.attention.head_count_kv": 8,
+            "gemma3.attention.key_length": 128,
+            "gemma3.attention.sliding_window": 1024,
+            "gemma3.attention.sliding_window_pattern": 6,
+        }
+    }
+    kv_sl, _, meta_sl = ns1["estimate_kv_cache_bytes"](show_sliding, 65536, "q8_0", 1)
+    kv_no_sl, _, _ = ns1["estimate_kv_cache_bytes"](show_mm, 65536, "q8_0", 1)
+    assert meta_sl["hybrid"] is True and meta_sl["full_attn_layers"] == 8 and kv_sl < kv_no_sl * 0.25
+
+    # resolve_num_ctx("auto"): GPU fit, tight floor, over-VRAM hybrid (32K vs 16K), CPU-only
+    ctx_fit = ns1["resolve_num_ctx"](131072, "auto", model_size=5 * 1024**3, info=show_hybrid_interval, gpu_vram_bytes=22.5 * 1024**3, kv_type="q8_0", parallel=1)
+    assert ctx_fit == 131072, ctx_fit
+    ctx_mid = ns1["resolve_num_ctx"](131072, "auto", model_size=16 * 1024**3, info=show_mm, gpu_vram_bytes=22.5 * 1024**3, kv_type="q8_0", parallel=1)
+    assert ctx_mid == 32768, ctx_mid
+    ctx_mid16 = ns1["resolve_num_ctx"](131072, "auto", model_size=17 * 1024**3, info=show_mm, gpu_vram_bytes=22.5 * 1024**3, kv_type="q8_0", parallel=1)
+    assert ctx_mid16 == 16384, ctx_mid16
+    ctx_floor = ns1["resolve_num_ctx"](131072, "auto", model_size=19 * 1024**3, info=show_mm, gpu_vram_bytes=22.5 * 1024**3, kv_type="q8_0", parallel=1)
+    assert ctx_floor == 8192, ctx_floor
+    ctx_over_hybrid = ns1["resolve_num_ctx"](262144, "auto", model_size=int(28.56 * 1024**3), info=show_hybrid_interval, gpu_vram_bytes=int(22.5 * 1024**3), kv_type="q8_0", parallel=1)
+    assert ctx_over_hybrid == 32768, ctx_over_hybrid
+    show_heavy_70b = {
+        "model_info": {
+            "general.architecture": "llama",
+            "llama.context_length": 131072,
+            "llama.block_count": 80,
+            "llama.attention.head_count_kv": 8,
+            "llama.attention.key_length": 128,
+        }
+    }
+    ctx_over_heavy = ns1["resolve_num_ctx"](131072, "auto", model_size=40 * 1024**3, info=show_heavy_70b, gpu_vram_bytes=int(22.5 * 1024**3), kv_type="q8_0", parallel=1)
+    assert ctx_over_heavy == 16384, ctx_over_heavy
+    assert ns1["resolve_num_ctx"](131072, "auto", model_size=8 * 1024**3, info=show_mm, gpu_vram_bytes=0) == 16384
+    assert ns1["resolve_num_ctx"](8192, "auto", model_size=8 * 1024**3, info=show_mm, gpu_vram_bytes=0) == 8192
+
     fit_ok = ns1["analyze_vram_fit"](8 * 1024**3, show_mm, 16384, 131072, 40 * 1024**3, "f16", 1)
-    assert fit_ok["status"] == "FIT" and fit_ok["badge"] == ("GPU FIT", "ok")
+    assert fit_ok["status"] == "FIT" and fit_ok["badge"] == ("GPU FIT", "ok") and fit_ok["hybrid_attention"] is False
+    fit_hyb = ns1["analyze_vram_fit"](8 * 1024**3, show_hybrid_interval, 32768, 262144, 24 * 1024**3, "q8_0", 1)
+    assert fit_hyb["status"] == "FIT" and fit_hyb["hybrid_attention"] is True
     fit_over = ns1["analyze_vram_fit"](28 * 1024**3, show_mm, 131072, 131072, 40 * 1024**3, "f16", 1)
     assert fit_over["status"] == "OVER_VRAM" and "q8_0" in fit_over["recommendation"]
     fit_heavy = ns1["analyze_vram_fit"](31 * 1024**3, show_mm, 16384, 131072, 22 * 1024**3, "f16", 1)
@@ -334,6 +445,58 @@ def main():
     assert ns1["parameters_already_match"](show_tuned, target_match, "Different prompt") is False
     assert ns1["parameters_already_match"](show_tuned, {**target_match, "num_ctx": 65536}, "") is False
     assert ns1["parameters_already_match"](show_tuned, {k: v for k, v in target_match.items() if k != "num_ctx"}, "", expect_num_ctx=False) is False
+    runtime_only_target = {"num_ctx": 32768, "num_gpu": -1, "num_batch": 2048, "num_thread": 4, "num_predict": -1}
+    assert ns1["parameters_already_match"](show_tuned, runtime_only_target, "", strip_sampling=True) is False
+    assert ns1["parameters_already_match"]({"parameters": "num_ctx 32768\nnum_gpu -1\nnum_batch 2048\nnum_thread 4\nnum_predict -1\n"}, runtime_only_target, "", strip_sampling=True) is True
+
+    # Verify strip_sampling rebuild strips sampling overrides while preserving TEMPLATE & ADAPTER
+    with tempfile.TemporaryDirectory() as td:
+        old_tc = ns1["TEMP_CACHE_DIR"]
+        old_show = ns1["show_model"]
+        old_run = ns1["subprocess"].run
+        written_modelfiles = []
+        ns1["TEMP_CACHE_DIR"] = Path(td)
+        ns1["show_model"] = lambda tag: {
+            "model_info": {"general.architecture": "llama", "llama.context_length": 32768},
+            "parameters": "num_ctx 32768\nnum_gpu -1\nnum_batch 2048\nnum_thread 4\nnum_predict -1\ntemperature 0.15\nrepeat_penalty 1.05\n"
+        }
+        def fake_sub_run(cmd, capture_output=False, text=False):
+            if cmd[:3] == ["ollama", "show", "--modelfile"]:
+                return type("R", (), {
+                    "returncode": 0,
+                    "stdout": (
+                        "# Modelfile generated by \"ollama show\"\n"
+                        "FROM /blobs/sha256-base\n"
+                        "TEMPLATE \"\"\"{{ .Prompt }}\"\"\"\n"
+                        "ADAPTER /blobs/sha256-lora\n"
+                        "PARAMETER stop \"<|end|>\"\n"
+                        "PARAMETER temperature 0.15\n"
+                        "PARAMETER repeat_penalty 1.05\n"
+                        "PARAMETER num_ctx 32768\n"
+                    ),
+                    "stderr": ""
+                })()
+            if cmd[:2] == ["ollama", "create"]:
+                mf_path = Path(cmd[cmd.index("-f") + 1])
+                written_modelfiles.append(mf_path.read_text(encoding="utf-8"))
+                return type("R", (), {"returncode": 0, "stdout": "success", "stderr": ""})()
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": "unexpected"})()
+        ns1["subprocess"].run = fake_sub_run
+        try:
+            with redirect_stdout(io.StringIO()):
+                ftag, fctx, _, _ = ns1["apply_inference_parameters"](
+                    "sample:latest", 32768,
+                    {"num_gpu": -1, "num_batch": 2048, "num_thread": 4, "num_predict": -1},
+                    strip_sampling=True
+                )
+        finally:
+            ns1["TEMP_CACHE_DIR"] = old_tc
+            ns1["show_model"] = old_show
+            ns1["subprocess"].run = old_run
+        assert ftag == "sample:latest" and fctx == 32768 and len(written_modelfiles) == 1
+        mf_out = written_modelfiles[0]
+        assert "TEMPLATE" in mf_out and "ADAPTER /blobs/sha256-lora" in mf_out and 'PARAMETER stop "<|end|>"' in mf_out
+        assert "temperature" not in mf_out and "repeat_penalty" not in mf_out and "PARAMETER num_ctx 32768" in mf_out
     assert 'f"FROM {model_tag}\\n\\n{extra_block}"' in c1
     assert "_run_ollama_create_stream" in c1
     assert "source_tag_map" in c1
@@ -480,13 +643,18 @@ def main():
     assert len(snippets) == 3 and "OpenAI(" in snippets[1][1]
 
     gw_tree = ast.parse(ns2["GATEWAY_CODE"])
-    pure_funcs = {"mask_key", "record_metric", "check_rate_limit", "extract_tokens_from_tail"}
+    pure_funcs = {
+        "mask_key", "_normalize_metric_entry", "load_existing_metrics", "record_metric",
+        "check_rate_limit", "extract_tokens_from_tail", "resolve_default_think", "apply_thinking_default"
+    }
     gw_ns = {
         "hashlib": hashlib,
         "json": json,
         "time": time,
         "datetime": datetime.datetime,
         "deque": collections.deque,
+        "Path": Path,
+        "USAGE_FILE": Path("/tmp/nonexistent_usage.json"),
         "RATE_LIMIT_RPM": 2,
         "RATE_WINDOWS": {},
         "METRICS": {},
@@ -506,16 +674,128 @@ def main():
     assert gw_ns["extract_tokens_from_tail"](sse_tail) == (42, 19)
     ndjson_tail = b'{"done":true,"prompt_eval_count":100,"eval_count":55}\n'
     assert gw_ns["extract_tokens_from_tail"](ndjson_tail) == (100, 55)
+
+    # Error breakdown + backward-compatible load of older gateway_usage.json
+    with tempfile.TemporaryDirectory() as td:
+        old_usage = Path(td) / "gateway_usage.json"
+        old_usage.write_text(json.dumps({
+            "keys": {"legacy_key": {"requests": 5, "errors": 1, "rate_limited": 2, "prompt_tokens": 10, "completion_tokens": 20, "total_latency_s": 5.0}}
+        }), encoding="utf-8")
+        gw_ns["USAGE_FILE"] = old_usage
+        gw_ns["load_existing_metrics"]()
+        leg = gw_ns["METRICS"]["legacy_key"]
+        assert leg["rate_limited_429"] == 2 and leg["err_4xx"] == 0 and leg["err_5xx"] == 0 and leg["err_disconnect"] == 0
+
     gw_ns["record_metric"](masked, 200, 1.25, "test-model", 100, 55)
-    assert gw_ns["METRICS"][masked]["requests"] == 1 and gw_ns["METRICS"][masked]["completion_tokens"] == 55
+    gw_ns["record_metric"](masked, 400, 0.2, "test-model")
+    gw_ns["record_metric"](masked, 404, 0.1, "test-model")
+    gw_ns["record_metric"](masked, 429, 0.1, "test-model")
+    gw_ns["record_metric"](masked, 499, 100.0, "test-model")
+    gw_ns["record_metric"](masked, 502, 0.5, "test-model")
+    m_stat = gw_ns["METRICS"][masked]
+    assert m_stat["requests"] == 6 and m_stat["errors"] == 4 and m_stat["rate_limited_429"] == 1 and m_stat["rate_limited"] == 1
+    assert m_stat["err_4xx"] == 2 and m_stat["err_5xx"] == 1 and m_stat["err_disconnect"] == 1 and m_stat["completion_tokens"] == 55
+
+    # Thinking injection helper: Auto passthrough, ON/OFF injection, and explicit client override preservation
+    base_oai = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}], "chat_template_kwargs": {"custom_flag": 1}}).encode()
+    base_oll = json.dumps({"model": "m", "prompt": "hi"}).encode()
+    assert gw_ns["apply_thinking_default"]("/v1/chat/completions", base_oai, "Auto (Model Default)") == (base_oai, False)
+    assert gw_ns["apply_thinking_default"]("/api/generate", base_oll, "Auto (Model Default)") == (base_oll, False)
+
+    out_oai_on, inj_oai_on = gw_ns["apply_thinking_default"]("/v1/chat/completions", base_oai, "Thinking ON (Full Reasoning)")
+    parsed_oai_on = json.loads(out_oai_on)
+    assert inj_oai_on is True and parsed_oai_on["think"] is True and parsed_oai_on["chat_template_kwargs"] == {"custom_flag": 1, "enable_thinking": True}
+
+    out_oai_off, inj_oai_off = gw_ns["apply_thinking_default"]("/v1/chat/completions", base_oai, "Thinking OFF (Fast Direct)")
+    parsed_oai_off = json.loads(out_oai_off)
+    assert inj_oai_off is True and parsed_oai_off["think"] is False and parsed_oai_off["chat_template_kwargs"] == {"custom_flag": 1, "enable_thinking": False}
+
+    out_oll_on, inj_oll_on = gw_ns["apply_thinking_default"]("/api/chat", base_oll, "Thinking ON (Full Reasoning)")
+    assert inj_oll_on is True and json.loads(out_oll_on)["think"] is True
+    out_oll_off, inj_oll_off = gw_ns["apply_thinking_default"]("/api/generate", base_oll, "Thinking OFF (Fast Direct)")
+    assert inj_oll_off is True and json.loads(out_oll_off)["think"] is False
+
+    # Client explicit overrides must NEVER be clobbered
+    for ov_body in (
+        {"model": "m", "messages": [], "think": False},
+        {"model": "m", "messages": [], "reasoning_effort": "low"},
+        {"model": "m", "messages": [], "chat_template_kwargs": {"enable_thinking": False}},
+    ):
+        raw_ov = json.dumps(ov_body).encode()
+        assert gw_ns["apply_thinking_default"]("/v1/chat/completions", raw_ov, "Thinking ON (Full Reasoning)") == (raw_ov, False)
+    raw_oll_ov = json.dumps({"model": "m", "messages": [], "think": True}).encode()
+    assert gw_ns["apply_thinking_default"]("/api/chat", raw_oll_ov, "Thinking OFF (Fast Direct)") == (raw_oll_ov, False)
+    assert "stream=True" in snippets[1][1] and '"stream": true' in snippets[0][1]
+    assert "allow_400_retry" in ns2["GATEWAY_CODE"]
     print("[PASS] Cell 2 & GATEWAY_CODE unit tests passed")
 
-    # 8. Cell 3 unit tests
+    # 8. Cell 3 unit tests (warm-up, no forced temperature=0.0, dual TTFT, exhausted thinking)
     assert ns3["fmt_bytes"](1024 ** 3) == "1.00 GB"
     assert ns3["fmt_int"](1234567) == "1,234,567"
     assert ns3["_fmt_gpu_metric"]("[N/A]", " W") == "-"
     assert ns3["_fmt_gpu_metric"]("45", " C") == "45 C"
+    assert ns3["BENCHMARK_THINKING"] == "Auto (Follow Cell 1)"
+    assert ns3["resolve_benchmark_think"]("Thinking ON", "Auto (Model Default)")[0] is True
+    assert ns3["resolve_benchmark_think"]("Thinking OFF", "Thinking ON (Full Reasoning)")[0] is False
+    assert ns3["resolve_benchmark_think"]("Auto (Follow Cell 1)", "Thinking OFF (Fast Direct)")[0] is False
+    assert ns3["resolve_benchmark_think"]("Auto (Follow Cell 1)", "Auto (Model Default)")[0] is None
+    assert '"temperature"' not in c3
     assert 'ev.get("error")' in c3 and "if not final_event:" in c3
+
+    captured_reqs = []
+    class FakeBenchResp:
+        def __init__(self, lines):
+            self._lines = list(lines)
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def __iter__(self): return iter(self._lines)
+        def read(self): return b'{"done":true}'
+
+    def fake_bench_urlopen(req, timeout=300):
+        body = json.loads(req.data.decode("utf-8"))
+        captured_reqs.append(body)
+        if not body.get("stream"):
+            return FakeBenchResp([])
+        return FakeBenchResp([
+            b'{"thinking":"step 1 ","response":"","done":false}\n',
+            b'{"thinking":"step 2","response":"","done":false}\n',
+            b'{"thinking":"","response":"Final answer","done":false}\n',
+            b'{"done":true,"prompt_eval_count":20,"prompt_eval_duration":100000000,"eval_count":40,"eval_duration":500000000,"load_duration":5000000}\n',
+        ])
+
+    old_u3 = ns3["urllib"].request.urlopen
+    ns3["urllib"].request.urlopen = fake_bench_urlopen
+    try:
+        with redirect_stdout(io.StringIO()):
+            b_res = ns3["run_benchmark"]("demo:latest", 64, "Thinking ON", "Auto (Model Default)")
+    finally:
+        ns3["urllib"].request.urlopen = old_u3
+    assert len(captured_reqs) == 2
+    assert captured_reqs[0]["prompt"] == "Hi" and captured_reqs[0]["keep_alive"] == -1 and captured_reqs[0]["options"] == {"num_predict": 1}
+    assert captured_reqs[1]["options"] == {"num_predict": 64} and "temperature" not in captured_reqs[1]["options"]
+    assert captured_reqs[1]["think"] is True
+    assert b_res["ok"] is True and b_res["warmup_ms"] is not None
+    assert b_res["ttft_thinking_ms"] is not None and b_res["ttft_answer_ms"] is not None
+    assert b_res["ttft_answer_ms"] >= b_res["ttft_thinking_ms"]
+    assert b_res["thinking_chars"] == 13 and b_res["answer_chars"] == 12 and b_res["thinking_exhausted"] is False
+
+    # Thinking-exhausted case (budget spent inside thinking without answer)
+    def fake_exhausted_urlopen(req, timeout=300):
+        body = json.loads(req.data.decode("utf-8"))
+        if not body.get("stream"):
+            return FakeBenchResp([])
+        return FakeBenchResp([
+            b'{"thinking":"deep reasoning only","response":"","done":false}\n',
+            b'{"done":true,"prompt_eval_count":10,"prompt_eval_duration":50000000,"eval_count":32,"eval_duration":400000000,"load_duration":2000000}\n',
+        ])
+    ns3["urllib"].request.urlopen = fake_exhausted_urlopen
+    try:
+        with redirect_stdout(io.StringIO()):
+            b_ex = ns3["run_benchmark"]("demo:latest", 32, "Auto (Follow Cell 1)", "Auto (Model Default)")
+    finally:
+        ns3["urllib"].request.urlopen = old_u3
+    assert b_ex["ok"] is True and b_ex["ttft_thinking_ms"] is not None and b_ex["ttft_answer_ms"] is None and b_ex["thinking_exhausted"] is True
+
     buf3 = io.StringIO()
     with redirect_stdout(buf3):
         ns3["render_report"]("Telemetry", "Snapshot", [("Service Health", [("Ollama", ("ONLINE", "ok"))])])
