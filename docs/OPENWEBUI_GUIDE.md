@@ -1,6 +1,6 @@
 # Open WebUI Operations Guide
 
-**Open WebUI** provides a fast, lightweight ChatGPT-style interface on port `8080` with native collapsible `<think>...</think>` reasoning bubbles, no external database daemon overhead, and no Node.js frontend compilation step.
+**Open WebUI** provides a fast, lightweight modern web chat interface on port `8080` with native collapsible `<think>...</think>` reasoning bubbles, no external database daemon overhead, and no Node.js frontend compilation step.
 
 ---
 

@@ -81,7 +81,8 @@ def main():
         "sillytavern", "danbooru", "wd-eva02", "PRESET_CATALOG",
         "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
         "PARAMETER_PRESETS", "PARAMETER_PRESET =", '"Coding Agent"', '"Chat Bot"',
-        "qwen3:8b", "llama3:latest", "qwen4", "ultronforge", "sc117", "bamboyid",
+        "qwen", "qwen3:8b", "qwen4", "llama3:latest", "deepseek", "mistral", "gemma",
+        "ultronforge", "sc117", "bamboyid",
         "- Ollama API (OpenAI-Compatible)", "librechat", "mongodb",
         "v2.1", "v2.0", "APP_VERSION", "APP_BRAND", "/2.1",
         "render_panel", "display(HTML", "<style>", "import html",
@@ -235,12 +236,12 @@ def main():
 
     show_mm = {
         "model_info": {
-            "general.architecture": "gemma3",
+            "general.architecture": "demo_arch",
             "clip.vision.context_length": 2048,
-            "gemma3.context_length": 131072,
-            "gemma3.block_count": 48,
-            "gemma3.attention.head_count_kv": 8,
-            "gemma3.attention.key_length": 128,
+            "demo_arch.context_length": 131072,
+            "demo_arch.block_count": 48,
+            "demo_arch.attention.head_count_kv": 8,
+            "demo_arch.attention.key_length": 128,
         }
     }
     assert ns1["native_context_from_show"](show_mm) == 131072
@@ -280,14 +281,14 @@ def main():
 
     show_hybrid_interval = {
         "model_info": {
-            "general.architecture": "deltanet",
-            "deltanet.context_length": 262144,
-            "deltanet.block_count": 40,
-            "deltanet.embedding_length": 2048,
-            "deltanet.full_attention_interval": 4,
-            "deltanet.attention.head_count_kv": 4,
-            "deltanet.attention.key_length": 128,
-            "deltanet.attention.value_length": 128,
+            "general.architecture": "demo_linear",
+            "demo_linear.context_length": 262144,
+            "demo_linear.block_count": 40,
+            "demo_linear.embedding_length": 2048,
+            "demo_linear.full_attention_interval": 4,
+            "demo_linear.attention.head_count_kv": 4,
+            "demo_linear.attention.key_length": 128,
+            "demo_linear.attention.value_length": 128,
         }
     }
     kv_hi, pt_hi, meta_hi = ns1["estimate_kv_cache_bytes"](show_hybrid_interval, 131072, "q8_0", 1)
@@ -296,13 +297,13 @@ def main():
 
     show_sliding = {
         "model_info": {
-            "general.architecture": "gemma3",
-            "gemma3.context_length": 131072,
-            "gemma3.block_count": 48,
-            "gemma3.attention.head_count_kv": 8,
-            "gemma3.attention.key_length": 128,
-            "gemma3.attention.sliding_window": 1024,
-            "gemma3.attention.sliding_window_pattern": 6,
+            "general.architecture": "demo_sw",
+            "demo_sw.context_length": 131072,
+            "demo_sw.block_count": 48,
+            "demo_sw.attention.head_count_kv": 8,
+            "demo_sw.attention.key_length": 128,
+            "demo_sw.attention.sliding_window": 1024,
+            "demo_sw.attention.sliding_window_pattern": 6,
         }
     }
     kv_sl, _, meta_sl = ns1["estimate_kv_cache_bytes"](show_sliding, 65536, "q8_0", 1)
@@ -322,11 +323,11 @@ def main():
     assert ctx_over_hybrid == 32768, ctx_over_hybrid
     show_heavy_70b = {
         "model_info": {
-            "general.architecture": "llama",
-            "llama.context_length": 131072,
-            "llama.block_count": 80,
-            "llama.attention.head_count_kv": 8,
-            "llama.attention.key_length": 128,
+            "general.architecture": "demo_dense",
+            "demo_dense.context_length": 131072,
+            "demo_dense.block_count": 80,
+            "demo_dense.attention.head_count_kv": 8,
+            "demo_dense.attention.key_length": 128,
         }
     }
     ctx_over_heavy = ns1["resolve_num_ctx"](131072, "auto", model_size=40 * 1024**3, info=show_heavy_70b, gpu_vram_bytes=int(22.5 * 1024**3), kv_type="q8_0", parallel=1)
@@ -335,12 +336,12 @@ def main():
     # Bug #4B: VRAM-proportional hybrid KV cap (15 GB T4 -> 16384 vs 22.5 GB L4 / 40 GB A100 -> 32768)
     show_36l_dense = {
         "model_info": {
-            "general.architecture": "llama",
-            "llama.context_length": 131072,
-            "llama.block_count": 36,
-            "llama.attention.head_count_kv": 8,
-            "llama.attention.key_length": 128,
-            "llama.attention.value_length": 128,
+            "general.architecture": "demo_dense",
+            "demo_dense.context_length": 131072,
+            "demo_dense.block_count": 36,
+            "demo_dense.attention.head_count_kv": 8,
+            "demo_dense.attention.key_length": 128,
+            "demo_dense.attention.value_length": 128,
         }
     }
     ctx_t4 = ns1["resolve_num_ctx"](131072, "auto", model_size=50 * 1024**3, info=show_36l_dense, gpu_vram_bytes=15 * 1024**3, kv_type="q8_0", parallel=1)
@@ -362,13 +363,13 @@ def main():
 
     for raw, expected in [
         ("model:tag", {"type": "ollama", "tag": "model:tag"}),
-        ("ollama pull llama3.1:8b", {"type": "ollama", "tag": "llama3.1:8b"}),
-        ("hf.co/bartowski/Test-GGUF", {"type": "hf_repo", "repo_id": "bartowski/Test-GGUF", "quant": None}),
-        ("hf.co/bartowski/Test-GGUF:Q8_0", {"type": "hf_repo", "repo_id": "bartowski/Test-GGUF", "quant": "Q8_0"}),
-        ("https://huggingface.co/unsloth/Test-GGUF/tree/main/UD-Q4_K_XL", {"type": "hf_repo", "repo_id": "unsloth/Test-GGUF", "quant": "UD-Q4_K_XL"}),
+        ("ollama pull sample-model:8b", {"type": "ollama", "tag": "sample-model:8b"}),
+        ("hf.co/org/Test-GGUF", {"type": "hf_repo", "repo_id": "org/Test-GGUF", "quant": None}),
+        ("hf.co/org/Test-GGUF:Q8_0", {"type": "hf_repo", "repo_id": "org/Test-GGUF", "quant": "Q8_0"}),
+        ("https://huggingface.co/org/Test-GGUF/tree/main/UD-Q4_K_XL", {"type": "hf_repo", "repo_id": "org/Test-GGUF", "quant": "UD-Q4_K_XL"}),
         ("https://huggingface.co/u/r/blob/main/m-Q6_K.gguf?download=true", {"type": "hf_file", "repo_id": "u/r", "revision": "main", "file": "m-Q6_K.gguf"}),
-        ("https://huggingface.co/Qwen/Test-7B/blob/main/model.safetensors", {"type": "hf_safetensors", "repo_id": "Qwen/Test-7B", "revision": "main", "quant": None}),
-        ("https://huggingface.co/Qwen/Test-7B/tree/fp16", {"type": "hf_repo", "repo_id": "Qwen/Test-7B", "quant": None, "revision": "fp16"}),
+        ("https://huggingface.co/org/Test-7B/blob/main/model.safetensors", {"type": "hf_safetensors", "repo_id": "org/Test-7B", "revision": "main", "quant": None}),
+        ("https://huggingface.co/org/Test-7B/tree/fp16", {"type": "hf_repo", "repo_id": "org/Test-7B", "quant": None, "revision": "fp16"}),
     ]:
         assert ns1["parse_model_input"](raw) == expected, f"parse_model_input failed for {raw}"
 

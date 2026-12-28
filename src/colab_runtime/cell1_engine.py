@@ -593,7 +593,7 @@ def estimate_kv_cache_bytes(info, effective_ctx, kv_type, parallel):
     sliding_pattern = model_info.get(f"{arch}.attention.sliding_window_pattern")
     sliding_pattern = int(sliding_pattern) if isinstance(sliding_pattern, (int, float)) and sliding_pattern > 1 else None
 
-    # Case 1: Per-layer head_count_kv array (e.g. 0 marks linear/SSM/DeltaNet layers)
+    # Case 1: Per-layer head_count_kv array (e.g. 0 marks linear/SSM/recurrent layers)
     if isinstance(raw_kv_heads, list) and len(raw_kv_heads) > 0:
         total_layers = len(raw_kv_heads)
         active_indices = [
@@ -1655,7 +1655,7 @@ def register_safetensors_dir(local_dir, alias, quantize=None, delete_source=True
     if rc != 0:
         detail = " | ".join(out_lines[-3:]) if out_lines else f"exit code {rc}"
         log("FAIL", f"Safetensors import failed: {detail}")
-        log("INFO", "Note: Ollama's built-in Safetensors importer supports unquantized FP16/BF16/F32 weights on standard architectures (Llama, Qwen, Mistral, Gemma, Phi, etc.). For AWQ/GPTQ/FP8 or custom architectures, use a GGUF repository.")
+        log("INFO", "Note: Ollama's built-in Safetensors importer supports unquantized FP16/BF16/F32 weights on standard supported architectures. For AWQ/GPTQ/FP8 or custom architectures, use a GGUF repository.")
         return None
     if delete_source:
         shutil.rmtree(local_dir, ignore_errors=True)
