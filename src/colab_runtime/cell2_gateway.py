@@ -1649,16 +1649,31 @@ def ensure_openwebui(base_dir):
             log("WARN", f"uv isolated install failed ({e}); falling back to python -m venv + pip ...")
 
     if not installed_via_uv:
-        if not venv_py.exists():
+        venv_pip = OPENWEBUI_VENV_DIR / "bin" / "pip"
+        if not venv_py.exists() or not venv_pip.exists():
             shutil.rmtree(OPENWEBUI_VENV_DIR, ignore_errors=True)
             run_logged([sys.executable, "-m", "venv", str(OPENWEBUI_VENV_DIR)], install_log, label="python -m venv openwebui")
-        venv_pip = OPENWEBUI_VENV_DIR / "bin" / "pip"
         pip_cmd = [str(venv_pip), "install", "-q"]
         if pip_cache:
             pip_cmd.extend(["--cache-dir", str(pip_cache)])
         pip_cmd.append("open-webui")
         log("INFO", "Installing open-webui into isolated venv via pip ...")
         run_logged(pip_cmd, install_log, label="venv pip install open-webui")
+
+    verified = ow_bin.exists() or (
+        venv_py.exists()
+        and subprocess.run(
+            [str(venv_py), "-c", "import open_webui"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        ).returncode == 0
+    )
+    if not verified:
+        raise RuntimeSetupError(
+            "Open WebUI Installation Verification Failed",
+            f"Neither {ow_bin} nor importable 'open_webui' module was found in {OPENWEBUI_VENV_DIR}.",
+            [f"Inspect full install log at {install_log}.", "Re-run Cell 2."]
+        )
 
     log("OK", f"Open WebUI ready in isolated venv ({OPENWEBUI_VENV_DIR}).")
 

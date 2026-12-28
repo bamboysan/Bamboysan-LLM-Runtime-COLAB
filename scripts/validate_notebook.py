@@ -826,6 +826,71 @@ def main():
     assert "OPENWEBUI_VENV_DIR" in c2 and "uv" in c2 and '"-m", "venv"' in c2
     assert "GATEWAY_INTERNAL_KEY" in c2 and "sk-internal-" in c2
 
+    # Regression test: uv venv (no pip) + uv pip failure cleanly wipes and recreates venv via python -m venv + pip
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        fake_venv = td_path / "openwebui_venv"
+        fake_logs = td_path / "runtime_logs"
+        fake_base = td_path / "workspace"
+        calls = []
+
+        old_venv = ns2["OPENWEBUI_VENV_DIR"]
+        old_logs = ns2["LOCAL_LOG_DIR"]
+        old_which = ns2["shutil"].which
+        old_run_logged = ns2["run_logged"]
+        old_sub_run = ns2["subprocess"].run
+
+        def _fake_run_logged(cmd, log_path, cwd=None, env=None, label="Command"):
+            calls.append((label, list(cmd)))
+            if label == "uv venv openwebui":
+                (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
+                (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+                (fake_venv / "uv_pip_less_marker").write_text("stale", encoding="utf-8")
+            elif label == "uv pip install open-webui":
+                raise RuntimeError("simulated uv pip failure")
+            elif label == "python -m venv openwebui":
+                assert not (fake_venv / "uv_pip_less_marker").exists(), "pip-less uv venv was not wiped before python -m venv"
+                (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
+                (fake_venv / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+                (fake_venv / "bin" / "pip").write_text("#!/bin/sh\n", encoding="utf-8")
+            elif label == "venv pip install open-webui":
+                assert (fake_venv / "bin" / "pip").exists(), "bin/pip missing before fallback pip install"
+                assert cmd[0] == str(fake_venv / "bin" / "pip") and "open-webui" in cmd
+                (fake_venv / "bin" / "open-webui").write_text("#!/bin/sh\n", encoding="utf-8")
+
+        try:
+            ns2["OPENWEBUI_VENV_DIR"] = fake_venv
+            ns2["LOCAL_LOG_DIR"] = fake_logs
+            ns2["shutil"].which = lambda name: "/usr/bin/uv" if name == "uv" else old_which(name)
+            ns2["run_logged"] = _fake_run_logged
+            with redirect_stdout(io.StringIO()):
+                ns2["ensure_openwebui"](fake_base)
+            assert [lbl for lbl, _ in calls] == [
+                "uv venv openwebui",
+                "uv pip install open-webui",
+                "python -m venv openwebui",
+                "venv pip install open-webui",
+            ], calls
+            assert (fake_venv / "bin" / "open-webui").exists()
+
+            # Verify post-install guard raises RuntimeSetupError if neither open-webui binary nor importable module exists
+            (fake_venv / "bin" / "open-webui").unlink()
+            ns2["run_logged"] = lambda cmd, log_path, cwd=None, env=None, label="Command": None
+            ns2["subprocess"].run = lambda *a, **kw: type("R", (), {"returncode": 1})()
+            failed_verify = False
+            try:
+                with redirect_stdout(io.StringIO()):
+                    ns2["ensure_openwebui"](fake_base)
+            except ns2["RuntimeSetupError"] as err:
+                failed_verify = "openwebui_install.log" in " ".join(err.actions)
+            assert failed_verify, "ensure_openwebui must raise RuntimeSetupError pointing to install_log when verification fails"
+        finally:
+            ns2["OPENWEBUI_VENV_DIR"] = old_venv
+            ns2["LOCAL_LOG_DIR"] = old_logs
+            ns2["shutil"].which = old_which
+            ns2["run_logged"] = old_run_logged
+            ns2["subprocess"].run = old_sub_run
+
     gw_tree = ast.parse(ns2["GATEWAY_CODE"])
     pure_funcs = {
         "mask_key", "_normalize_metric_entry", "load_existing_metrics", "record_metric",
