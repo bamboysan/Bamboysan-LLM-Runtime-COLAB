@@ -2,6 +2,21 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-28 -- Open WebUI, Dual Mode, Modular `src/` Bundler & 4 Audited Bug Fixes
+
+### Added
+- **Open WebUI Integration (`OPENWEBUI_PORT = 8080`)**: Added lightweight Open WebUI hosting with native collapsible `<think>` reasoning bubbles, admin-first registration (`ALLOW_PUBLIC_REGISTRATION` -> `ENABLE_SIGNUP`), persistent `WEBUI_SECRET_KEY`, optional Drive pip wheel cache (`CACHE_BUILD_IN_DRIVE`), local NVMe SQLite execution avoiding Drive FUSE locks, and 2-generation online `sqlite3.backup()` rotation (`openwebui_backup*.tar.zst`) inspected by Cell 3.
+- **Simultaneous Dual Mode (API Tunnel + Open WebUI / LibreChat)**: Expanded `SELECT_SERVICE` to 5 modes (`URL Tunnel (API Only)`, `Open WebUI (Fast Chat + Thinking UI)`, `LibreChat Web UI (Enterprise + MongoDB)`, `Dual Mode (API Tunnel + Open WebUI)`, `Dual Mode (API Tunnel + LibreChat)`), with independent Tunnel Watchdog auto-reconnect for both endpoints and graceful single-domain tunnel splitting (Cloudflare Named Tunnel / Ngrok on Web UI + free TryCloudflare/`localhost.run` companion for API).
+- **API Key Output Masking (`MASK_API_KEY_IN_OUTPUT`)**: Added Cell 2 toggle to mask raw API keys (`sk-2dfb...0aeb`) in report tables and cURL/SDK/JSON copy snippets for safe demos and screenshots while displaying the Drive key file path.
+- **Modular `src/colab_runtime/` + Deterministic `.ipynb` Bundler**: Extracted all 4 cells into `src/colab_runtime/{cell0_overview.md,cell1_engine.py,cell2_gateway.py,cell3_diagnostics.py}`, added `scripts/build_notebook.py` with `--check` drift detection, and enforced `--check` in `.github/workflows/validate.yml` and `scripts/validate_notebook.py`.
+- **Open-Source Community Documentation**: Added Mermaid request-flow architecture diagram, Feature Comparison table, UltronForge ecosystem link, and contributor workflow in `README.md`; upgraded streaming-first IDE presets in `docs/API_USAGE.md`; and added `docs/OPENWEBUI_GUIDE.md`.
+
+### Fixed
+- **Unified Gateway Routing for Web UIs (Bug #1)**: Cell 2 now always starts the lightweight API Gateway on `127.0.0.1:11435` and wires both LibreChat (`http://127.0.0.1:11435/v1/`) and Open WebUI (`http://127.0.0.1:11435/v1`) through it, ensuring `THINKING_MODE` and unified usage metrics apply consistently across API clients and Web UIs instead of bypassing to port `11434`.
+- **3-Stage HTTP 400 Fallback on `/v1/chat/completions` (Bug #2)**: Added `build_thinking_candidates()` so the Gateway tries `think + chat_template_kwargs.enable_thinking` -> `think`-only (without `chat_template_kwargs`) -> unmodified original body on HTTP `400`, preventing Ollama rejections of `chat_template_kwargs` from silently dropping `think`.
+- **Legacy Preset Upgrade Migration (Bug #3)**: Enhanced `load_sampling_overridden_models()` to automatically migrate older state files containing legacy `parameter_preset` (without `sampling_overridden_models`) by seeding recorded installed/active/session model tags so switching to `Model Default (Native)` strips stale legacy overrides on the first run.
+- **Clearing `SYSTEM_PROMPT` & Proportional Hybrid KV Cap (Bug #4)**: Added `system_prompt_overridden_models` tracking so clearing `SYSTEM_PROMPT = ""` detects stale `SYSTEM` blocks in `parameters_already_match()` and strips them via `strip_system_directives()` while preserving `TEMPLATE` and `ADAPTER`; replaced the fixed `2.5 GiB` hybrid CPU-offload KV threshold in `resolve_num_ctx()` with `min(2.5 GiB, 15% GPU VRAM)` so 15 GB T4 GPUs safely pick `16384` while L4/A100/H100 pick `32768`.
+
 ## 2026-12-28 -- Native Parameter Mode, Thinking Pass-Through, Hybrid-Aware Auto Context & Dual-TTFT Benchmark
 
 ### Added

@@ -5,6 +5,7 @@ import ast
 import collections
 import datetime
 import hashlib
+import importlib.util
 import io
 import json
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NOTEBOOK_PATH = ROOT / "Bamboysan_LLM_Runtime_COLAB.ipynb"
+BUILDER_PATH = ROOT / "scripts" / "build_notebook.py"
 
 
 def exec_before_marker(src, marker):
@@ -37,7 +39,19 @@ def validate_colab_params(src, label):
 
 def main():
     assert NOTEBOOK_PATH.exists(), f"Notebook not found: {NOTEBOOK_PATH}"
-    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    assert BUILDER_PATH.exists(), f"Bundler not found: {BUILDER_PATH}"
+    spec = importlib.util.spec_from_file_location("build_notebook", BUILDER_PATH)
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    expected_nb_text = builder.build_notebook_text()
+    actual_nb_text = NOTEBOOK_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert actual_nb_text == expected_nb_text, (
+        "Bamboysan_LLM_Runtime_COLAB.ipynb is out of sync with src/colab_runtime/. "
+        "Run: python scripts/build_notebook.py"
+    )
+    print("[PASS] Build sync check: Bamboysan_LLM_Runtime_COLAB.ipynb matches src/colab_runtime/")
+
+    nb = json.loads(actual_nb_text)
     cells = nb.get("cells", [])
     assert [c["cell_type"] for c in cells] == ["markdown", "code", "code", "code"], (
         f"Unexpected cell layout: {[c['cell_type'] for c in cells]}"
@@ -291,6 +305,23 @@ def main():
     }
     ctx_over_heavy = ns1["resolve_num_ctx"](131072, "auto", model_size=40 * 1024**3, info=show_heavy_70b, gpu_vram_bytes=int(22.5 * 1024**3), kv_type="q8_0", parallel=1)
     assert ctx_over_heavy == 16384, ctx_over_heavy
+
+    # Bug #4B: VRAM-proportional hybrid KV cap (15 GB T4 -> 16384 vs 22.5 GB L4 / 40 GB A100 -> 32768)
+    show_36l_dense = {
+        "model_info": {
+            "general.architecture": "llama",
+            "llama.context_length": 131072,
+            "llama.block_count": 36,
+            "llama.attention.head_count_kv": 8,
+            "llama.attention.key_length": 128,
+            "llama.attention.value_length": 128,
+        }
+    }
+    ctx_t4 = ns1["resolve_num_ctx"](131072, "auto", model_size=50 * 1024**3, info=show_36l_dense, gpu_vram_bytes=15 * 1024**3, kv_type="q8_0", parallel=1)
+    ctx_l4 = ns1["resolve_num_ctx"](131072, "auto", model_size=50 * 1024**3, info=show_36l_dense, gpu_vram_bytes=int(22.5 * 1024**3), kv_type="q8_0", parallel=1)
+    ctx_a100 = ns1["resolve_num_ctx"](131072, "auto", model_size=50 * 1024**3, info=show_36l_dense, gpu_vram_bytes=40 * 1024**3, kv_type="q8_0", parallel=1)
+    assert ctx_t4 == 16384 and ctx_l4 == 32768 and ctx_a100 == 32768, (ctx_t4, ctx_l4, ctx_a100)
+
     assert ns1["resolve_num_ctx"](131072, "auto", model_size=8 * 1024**3, info=show_mm, gpu_vram_bytes=0) == 16384
     assert ns1["resolve_num_ctx"](8192, "auto", model_size=8 * 1024**3, info=show_mm, gpu_vram_bytes=0) == 8192
 
@@ -590,6 +621,81 @@ def main():
             ns1["urllib"].request.urlopen = old_urlopen
             if old_om is None: ns1["os"].environ.pop("OLLAMA_MODELS", None)
             else: ns1["os"].environ["OLLAMA_MODELS"] = old_om
+    # Bug #3: Legacy parameter_preset upgrade migration populates sampling_overridden_models
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        fake_logs = td_path / "logs"
+        fake_logs.mkdir()
+        (fake_logs / "installed_models.json").write_text(json.dumps({
+            "parameter_preset": "Coding Agent",
+            "installed_models": ["legacy-a:latest"],
+            "active_model": "legacy-b:q4_k_m",
+            "system_prompt_configured": True
+        }), encoding="utf-8")
+        old_sf1 = ns1["STATE_FILE"]
+        ns1["STATE_FILE"] = td_path / "missing_state.json"
+        try:
+            migrated_sampling = ns1["load_sampling_overridden_models"]({"logs": fake_logs})
+            assert "legacy-a:latest" in migrated_sampling and "legacy-b:q4_k_m" in migrated_sampling, migrated_sampling
+            migrated_sys = ns1["load_system_prompt_overridden_models"]({"logs": fake_logs})
+            assert "legacy-a:latest" in migrated_sys and "legacy-b:q4_k_m" in migrated_sys, migrated_sys
+        finally:
+            ns1["STATE_FILE"] = old_sf1
+
+    # Bug #4A: Clearing previously injected SYSTEM_PROMPT back to "" triggers strip_system_directives
+    show_with_sys = {
+        "parameters": "num_ctx 32768\nnum_gpu -1\nnum_batch 2048\nnum_thread 4\nnum_predict -1\n",
+        "system": "Old injected prompt."
+    }
+    runtime_only_sys = {"num_ctx": 32768, "num_gpu": -1, "num_batch": 2048, "num_thread": 4, "num_predict": -1}
+    assert ns1["parameters_already_match"](show_with_sys, runtime_only_sys, "", strip_system=True) is False
+    assert ns1["parameters_already_match"]({**show_with_sys, "system": ""}, runtime_only_sys, "", strip_system=True) is True
+    with tempfile.TemporaryDirectory() as td:
+        old_tc = ns1["TEMP_CACHE_DIR"]
+        old_show = ns1["show_model"]
+        old_run = ns1["subprocess"].run
+        old_sp = ns1["SYSTEM_PROMPT"]
+        written_mfs = []
+        ns1["TEMP_CACHE_DIR"] = Path(td)
+        ns1["SYSTEM_PROMPT"] = ""
+        ns1["show_model"] = lambda tag: {
+            "model_info": {"general.architecture": "llama", "llama.context_length": 32768},
+            "parameters": "num_ctx 32768\nnum_gpu -1\nnum_batch 2048\nnum_thread 4\nnum_predict -1\n",
+            "system": "Old injected prompt."
+        }
+        def fake_strip_sys_run(cmd, capture_output=False, text=False):
+            if cmd[:3] == ["ollama", "show", "--modelfile"]:
+                return type("R", (), {
+                    "returncode": 0,
+                    "stdout": (
+                        "FROM /blobs/sha256-base\n"
+                        'TEMPLATE """{{ .Prompt }}"""\n'
+                        "ADAPTER /blobs/sha256-lora\n"
+                        'SYSTEM """\nOld injected prompt.\n"""\n'
+                        "PARAMETER num_ctx 32768\n"
+                    ),
+                    "stderr": ""
+                })()
+            if cmd[:2] == ["ollama", "create"]:
+                written_mfs.append(Path(cmd[cmd.index("-f") + 1]).read_text(encoding="utf-8"))
+                return type("R", (), {"returncode": 0, "stdout": "success", "stderr": ""})()
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": "err"})()
+        ns1["subprocess"].run = fake_strip_sys_run
+        try:
+            with redirect_stdout(io.StringIO()):
+                ns1["apply_inference_parameters"](
+                    "sample:latest", 32768,
+                    {"num_gpu": -1, "num_batch": 2048, "num_thread": 4, "num_predict": -1},
+                    strip_system=True
+                )
+        finally:
+            ns1["TEMP_CACHE_DIR"] = old_tc
+            ns1["show_model"] = old_show
+            ns1["subprocess"].run = old_run
+            ns1["SYSTEM_PROMPT"] = old_sp
+        assert len(written_mfs) == 1
+        assert "SYSTEM" not in written_mfs[0] and "TEMPLATE" in written_mfs[0] and "ADAPTER /blobs/sha256-lora" in written_mfs[0]
+
     print("[PASS] Cell 1 unit tests passed")
 
     # 7. Cell 2 & GATEWAY_CODE unit tests
@@ -639,13 +745,62 @@ def main():
     with redirect_stdout(buf2):
         ns2["render_report"]("URL Tunnel", "Online", [("Public Endpoints", [("TryCloudflare", {"text": "https://a.trycloudflare.com", "badge": ("VERIFIED", "ok")})])])
     assert "https://a.trycloudflare.com" in buf2.getvalue() and "<div" not in buf2.getvalue()
-    snippets = ns2["build_client_snippets"]("https://api.domain.com", "sk-test123", "my-model:latest")
-    assert len(snippets) == 3 and "OpenAI(" in snippets[1][1]
+    snippets = ns2["build_client_snippets"]("https://api.domain.com", "sk-test1234567890abcd", "my-model:latest", mask_key=False)
+    assert len(snippets) == 3 and "OpenAI(" in snippets[1][1] and "sk-test1234567890abcd" in snippets[0][1]
+
+    # Workstream 2: MASK_API_KEY_IN_OUTPUT = True/False tests
+    assert ns2["MASK_API_KEY_IN_OUTPUT"] is False
+    assert ns2["mask_api_key_display"]("sk-2dfb1234567890aeb") == "sk-2dfb...0aeb"
+    assert ns2["format_api_key_for_output"]("sk-2dfb1234567890aeb", mask_output=True) == "sk-2dfb...0aeb"
+    assert ns2["format_api_key_for_output"]("sk-2dfb1234567890aeb", mask_output=False) == "sk-2dfb1234567890aeb"
+    masked_snippets = ns2["build_client_snippets"]("https://api.domain.com", "sk-2dfb1234567890aeb", "my-model:latest", mask_key=True)
+    for _, body in masked_snippets:
+        assert "sk-2dfb1234567890aeb" not in body and "sk-2dfb...0aeb" in body
+
+    # Workstream 2: All 5 SELECT_SERVICE modes + legacy URL Tunnel + Dual Mode tunnel planning
+    svc_cases = [
+        ("URL Tunnel (API Only)", ("URL_TUNNEL", True, None, False)),
+        ("URL Tunnel", ("URL_TUNNEL", True, None, False)),
+        ("Open WebUI (Fast Chat + Thinking UI)", ("OPENWEBUI", False, "openwebui", False)),
+        ("LibreChat Web UI (Enterprise + MongoDB)", ("LIBRECHAT", False, "librechat", False)),
+        ("Dual Mode (API Tunnel + Open WebUI)", ("DUAL_OPENWEBUI", True, "openwebui", True)),
+        ("Dual Mode (API Tunnel + LibreChat)", ("DUAL_LIBRECHAT", True, "librechat", True)),
+    ]
+    for label, exp in svc_cases:
+        plan = ns2["parse_service_selection"](label)
+        assert (plan["code"], plan["expose_api"], plan["webui"], plan["dual"]) == exp, (label, plan)
+    assert ns2["resolve_dual_tunnel_methods"]("TryCloudflare (Free, No Token)") == ("TryCloudflare (Free, No Token)", "TryCloudflare (Free, No Token)")
+    assert ns2["resolve_dual_tunnel_methods"]("Cloudflare Named Tunnel (Custom Domain)") == ("Cloudflare Named Tunnel (Custom Domain)", "TryCloudflare (Free, No Token)")
+    assert ns2["resolve_dual_tunnel_methods"]("Ngrok (Auth Token Required)") == ("Ngrok (Auth Token Required)", "TryCloudflare (Free, No Token)")
+
+    # Bug #1: Both Open WebUI & LibreChat strictly route through API Gateway :11435 (NEVER :11434)
+    ow_env = ns2["build_openwebui_env"]("/content/ow", "sec-123", gateway_api_key="sk-gwkey999")
+    assert ow_env["OPENAI_API_BASE_URL"] == "http://127.0.0.1:11435/v1"
+    assert ow_env["OPENAI_API_KEY"] == "sk-gwkey999"
+    assert ow_env["ENABLE_OLLAMA_API"] == "false" and ow_env["OLLAMA_BASE_URL"] == ""
+    assert "11434" not in json.dumps(ow_env)
+
+    with tempfile.TemporaryDirectory() as td:
+        old_lc_dir = ns2["LIBRECHAT_DIR"]
+        ns2["LIBRECHAT_DIR"] = Path(td)
+        try:
+            ns2["write_librechat_config"](
+                {"active_model": "demo:latest"}, ["demo:latest"],
+                {"CREDS_KEY": "a", "CREDS_IV": "b", "JWT_SECRET": "c", "JWT_REFRESH_SECRET": "d"},
+                allow_registration=False, gateway_api_key="sk-gwkey999"
+            )
+            lc_yaml = (Path(td) / "librechat.yaml").read_text(encoding="utf-8")
+            assert 'baseURL: "http://127.0.0.1:11435/v1/"' in lc_yaml
+            assert 'apiKey: "sk-gwkey999"' in lc_yaml
+            assert "11434" not in lc_yaml
+        finally:
+            ns2["LIBRECHAT_DIR"] = old_lc_dir
 
     gw_tree = ast.parse(ns2["GATEWAY_CODE"])
     pure_funcs = {
         "mask_key", "_normalize_metric_entry", "load_existing_metrics", "record_metric",
-        "check_rate_limit", "extract_tokens_from_tail", "resolve_default_think", "apply_thinking_default"
+        "check_rate_limit", "extract_tokens_from_tail", "resolve_default_think",
+        "build_thinking_candidates", "apply_thinking_default"
     }
     gw_ns = {
         "hashlib": hashlib,
@@ -715,6 +870,22 @@ def main():
     out_oll_off, inj_oll_off = gw_ns["apply_thinking_default"]("/api/generate", base_oll, "Thinking OFF (Fast Direct)")
     assert inj_oll_off is True and json.loads(out_oll_off)["think"] is False
 
+    # Bug #2: Staged 3-attempt HTTP 400 fallback chain on /v1/chat/completions
+    cands_oai = gw_ns["build_thinking_candidates"]("/v1/chat/completions", base_oai, "Thinking ON (Full Reasoning)")
+    assert len(cands_oai) == 3
+    s1, s2, s3 = json.loads(cands_oai[0]), json.loads(cands_oai[1]), cands_oai[2]
+    assert s1["think"] is True and s1["chat_template_kwargs"] == {"custom_flag": 1, "enable_thinking": True}
+    assert s2["think"] is True and "chat_template_kwargs" not in s2
+    assert s3 == base_oai
+
+    cands_oai_off = gw_ns["build_thinking_candidates"]("/v1/chat/completions", base_oai, "Thinking OFF (Fast Direct)")
+    assert len(cands_oai_off) == 3 and json.loads(cands_oai_off[1])["think"] is False and "chat_template_kwargs" not in json.loads(cands_oai_off[1])
+    assert cands_oai_off[2] == base_oai
+
+    cands_oll = gw_ns["build_thinking_candidates"]("/api/chat", base_oll, "Thinking ON (Full Reasoning)")
+    assert len(cands_oll) == 2 and json.loads(cands_oll[0])["think"] is True and cands_oll[1] == base_oll
+    assert gw_ns["build_thinking_candidates"]("/v1/chat/completions", base_oai, "Auto (Model Default)") == [base_oai]
+
     # Client explicit overrides must NEVER be clobbered
     for ov_body in (
         {"model": "m", "messages": [], "think": False},
@@ -722,11 +893,12 @@ def main():
         {"model": "m", "messages": [], "chat_template_kwargs": {"enable_thinking": False}},
     ):
         raw_ov = json.dumps(ov_body).encode()
+        assert gw_ns["build_thinking_candidates"]("/v1/chat/completions", raw_ov, "Thinking ON (Full Reasoning)") == [raw_ov]
         assert gw_ns["apply_thinking_default"]("/v1/chat/completions", raw_ov, "Thinking ON (Full Reasoning)") == (raw_ov, False)
     raw_oll_ov = json.dumps({"model": "m", "messages": [], "think": True}).encode()
     assert gw_ns["apply_thinking_default"]("/api/chat", raw_oll_ov, "Thinking OFF (Fast Direct)") == (raw_oll_ov, False)
     assert "stream=True" in snippets[1][1] and '"stream": true' in snippets[0][1]
-    assert "allow_400_retry" in ns2["GATEWAY_CODE"]
+    assert "allow_400_retry" in ns2["GATEWAY_CODE"] and "for idx, cand_body in enumerate(candidates):" in ns2["GATEWAY_CODE"]
     print("[PASS] Cell 2 & GATEWAY_CODE unit tests passed")
 
     # 8. Cell 3 unit tests (warm-up, no forced temperature=0.0, dual TTFT, exhausted thinking)
@@ -804,6 +976,8 @@ def main():
         p = Path(td) / "sample.log"
         p.write_text("\n".join(f"line {i}" for i in range(50)), encoding="utf-8")
         assert len(ns3["read_tail"](p, 10).splitlines()) == 10
+    assert ns3["OPENWEBUI_API"] == "http://127.0.0.1:8080"
+    assert "openwebui_backup_status.json" in c3 and "openwebui_server.log" in c3
     print("[PASS] Cell 3 unit tests passed")
 
     print("\nALL VALIDATIONS PASSED.")
