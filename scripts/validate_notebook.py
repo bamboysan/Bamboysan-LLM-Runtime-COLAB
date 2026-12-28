@@ -82,12 +82,18 @@ def main():
         "KUANTISASI_DEFAULT_HF", "Default Model (Native / Tanpa Batas)",
         "PARAMETER_PRESETS", "PARAMETER_PRESET =", '"Coding Agent"', '"Chat Bot"',
         "qwen3:8b", "llama3:latest", "qwen4", "ultronforge", "sc117", "bamboyid",
-        "- Ollama API (OpenAI-Compatible)", "(URL Tunnel / LibreChat)",
+        "- Ollama API (OpenAI-Compatible)", "librechat", "mongodb",
         "v2.1", "v2.0", "APP_VERSION", "APP_BRAND", "/2.1",
         "render_panel", "display(HTML", "<style>", "import html",
         "raise SystemExit"
     ):
-        assert forbidden.lower() not in full_text.lower(), f"Forbidden token found: {forbidden}"
+        assert forbidden.lower() not in full_text.lower(), f"Forbidden token found in notebook: {forbidden}"
+    src_dir = ROOT / "src" / "colab_runtime"
+    for src_file in sorted(src_dir.iterdir()):
+        if src_file.is_file():
+            src_body = src_file.read_text(encoding="utf-8").lower()
+            for removed_token in ("librechat", "mongodb"):
+                assert removed_token not in src_body, f"Forbidden token {removed_token!r} found in {src_file.name}"
     assert "Bamboysan LLM Runtime COLAB" in full_text
     print("[PASS] Branding, no-version, no-HTML-UI, and forbidden-remnant checks passed")
 
@@ -112,12 +118,25 @@ def main():
     validate_colab_params(c1, "Cell 1")
     validate_colab_params(c2, "Cell 2")
     validate_colab_params(c3, "Cell 3")
+    c2_param_count = len([ln for ln in c2.splitlines() if "#@param" in ln])
+    assert c2_param_count == 18, f"Expected 18 #@param fields in Cell 2, got {c2_param_count}"
     assert c1.index("### 1. Models & Quick Setup") < c1.index("DOWNLOAD_MODELS =") < c1.index("### 2. Performance & Reasoning Mode")
     assert c1.index("### 2. Performance & Reasoning Mode") < c1.index("### 3. Custom Sampling Parameters") < c1.index("### 4. Storage, Server & Advanced Options")
     assert c1.index("DOWNLOAD_MODELS =") < c1.index("DRIVE_WORKSPACE =")
-    assert c2.index("### 4. Shared Web UI Settings (Open WebUI & LibreChat)") < c2.index("APP_TITLE =") < c2.index("### 5. LibreChat-Only Settings (Ignored by Open WebUI)")
-    assert c2.index("### 5. LibreChat-Only Settings (Ignored by Open WebUI)") < c2.index("LIBRECHAT_ADMIN_NAME =") < c2.index("### 6. Caching, Synchronization & Lifecycle")
-    print("[PASS] Beginner-first form UX ordering verified for Cell 1 and Cell 2")
+    assert (
+        c2.index("### 1. Service Selection")
+        < c2.index("SELECT_SERVICE =")
+        < c2.index("### 2. Public Tunnel & Watchdog")
+        < c2.index("TUNNEL_METHOD =")
+        < c2.index("### 3. API Security & Rate Limiting")
+        < c2.index("ENABLE_API_KEY_AUTH =")
+        < c2.index("### 4. Open WebUI Settings")
+        < c2.index("APP_TITLE =")
+        < c2.index("ALLOW_PUBLIC_REGISTRATION =")
+        < c2.index("### 5. Caching, Backup & Lifecycle")
+        < c2.index("CACHE_BUILD_IN_DRIVE =")
+    )
+    print("[PASS] Beginner-first form UX ordering verified for Cell 1 and Cell 2 (5 sections, 18 params)")
 
     # 6. Cell 1 unit tests (PARAMETER_MODE, THINKING_MODE, hybrid KV cache, Auto Fit VRAM)
     assert ns1["DOWNLOAD_MODELS"] == "" and ns1["HF_TOKEN_INPUT"] == "" and ns1["MODEL_ALIAS"] == "" and ns1["REMOVE_OLLAMA_MODELS"] == ""
@@ -719,7 +738,7 @@ def main():
     assert ns2["extract_localhost_run_url"]('{"event":"tcpip-forward","address":"abc12345.lhr.life"}\n') == "https://abc12345.lhr.life"
     assert ns2["extract_localhost_run_url"]('admin https://admin.localhost.run\ntunneled: https://xyz987.lhr.rocks\n') == "https://xyz987.lhr.rocks"
     assert ns2["extract_localhost_run_url"]('{"address":"admin.localhost.run"}\n{"address":"127.0.0.1"}\n{"address":"0.0.0.0"}\n{"address":"80"}\n{"status":"fail","address":"bad.lhr.life"}\n') is None
-    assert "port_listening(LIBRECHAT_PORT)" in c2 and "wait_for_local_port(LIBRECHAT_PORT, timeout=1)" not in c2
+    assert "port_listening(OPENWEBUI_PORT)" in c2 and "port_listening(GATEWAY_PORT)" in c2
     with tempfile.TemporaryDirectory() as td:
         bad_state = Path(td) / "corrupt_state.json"
         bad_state.write_text("{corrupt", encoding="utf-8")
@@ -764,14 +783,12 @@ def main():
     for _, body in masked_snippets:
         assert "sk-2dfb1234567890aeb" not in body and "sk-2dfb...0aeb" in body
 
-    # Workstream 2: All 5 SELECT_SERVICE modes + legacy URL Tunnel + Dual Mode tunnel planning
+    # All 3 SELECT_SERVICE modes + legacy URL Tunnel + Dual Mode tunnel planning
     svc_cases = [
         ("URL Tunnel (API Only)", ("URL_TUNNEL", True, None, False)),
         ("URL Tunnel", ("URL_TUNNEL", True, None, False)),
-        ("Open WebUI (Fast Chat + Thinking UI)", ("OPENWEBUI", False, "openwebui", False)),
-        ("LibreChat Web UI (Enterprise + MongoDB)", ("LIBRECHAT", False, "librechat", False)),
+        ("Open WebUI (Chat + Thinking UI)", ("OPENWEBUI", False, "openwebui", False)),
         ("Dual Mode (API Tunnel + Open WebUI)", ("DUAL_OPENWEBUI", True, "openwebui", True)),
-        ("Dual Mode (API Tunnel + LibreChat)", ("DUAL_LIBRECHAT", True, "librechat", True)),
     ]
     for label, exp in svc_cases:
         plan = ns2["parse_service_selection"](label)
@@ -780,13 +797,20 @@ def main():
     assert ns2["resolve_dual_tunnel_methods"]("Cloudflare Named Tunnel (Custom Domain)") == ("Cloudflare Named Tunnel (Custom Domain)", "TryCloudflare (Free, No Token)")
     assert ns2["resolve_dual_tunnel_methods"]("Ngrok (Auth Token Required)") == ("Ngrok (Auth Token Required)", "TryCloudflare (Free, No Token)")
 
-    # Bug #1 + Fix #1 + Fix #3: Open WebUI & LibreChat route through :11435, disable persistent config, and isolate venv
-    ow_env = ns2["build_openwebui_env"]("/content/ow", "sec-123", gateway_api_key="sk-internal-999")
-    assert ow_env["OPENAI_API_BASE_URL"] == "http://127.0.0.1:11435/v1"
-    assert ow_env["OPENAI_API_KEY"] == "sk-internal-999"
-    assert ow_env["ENABLE_PERSISTENT_CONFIG"] == "false"
-    assert ow_env["ENABLE_OLLAMA_API"] == "false" and ow_env["OLLAMA_BASE_URL"] == ""
-    assert "11434" not in json.dumps(ow_env)
+    # Open WebUI routes through :11435, disables persistent config, enables initial admin signup, and isolates venv
+    ow_env_locked = ns2["build_openwebui_env"]("/content/ow", "sec-123", gateway_api_key="sk-internal-999", allow_signup=False)
+    assert ow_env_locked["OPENAI_API_BASE_URL"] == "http://127.0.0.1:11435/v1"
+    assert ow_env_locked["OPENAI_API_KEY"] == "sk-internal-999"
+    assert ow_env_locked["ENABLE_PERSISTENT_CONFIG"] == "false"
+    assert ow_env_locked["ENABLE_INITIAL_ADMIN_SIGNUP"] == "true"
+    assert ow_env_locked["ENABLE_SIGNUP"] == "false"
+    assert ow_env_locked["ENABLE_OLLAMA_API"] == "false" and ow_env_locked["OLLAMA_BASE_URL"] == ""
+    assert "11434" not in json.dumps(ow_env_locked)
+
+    ow_env_open = ns2["build_openwebui_env"]("/content/ow", "sec-123", gateway_api_key="sk-internal-999", allow_signup=True)
+    assert ow_env_open["ENABLE_PERSISTENT_CONFIG"] == "false"
+    assert ow_env_open["ENABLE_INITIAL_ADMIN_SIGNUP"] == "true"
+    assert ow_env_open["ENABLE_SIGNUP"] == "true"
 
     assert ns2["OPENWEBUI_VENV_DIR"] == Path("/content/openwebui_venv")
     with tempfile.TemporaryDirectory() as td:
@@ -800,22 +824,6 @@ def main():
         assert cmd_bin[0] == str(fake_bin) and "serve" in cmd_bin
     assert "OPENWEBUI_VENV_DIR" in c2 and "uv" in c2 and '"-m", "venv"' in c2
     assert "GATEWAY_INTERNAL_KEY" in c2 and "sk-internal-" in c2
-
-    with tempfile.TemporaryDirectory() as td:
-        old_lc_dir = ns2["LIBRECHAT_DIR"]
-        ns2["LIBRECHAT_DIR"] = Path(td)
-        try:
-            ns2["write_librechat_config"](
-                {"active_model": "demo:latest"}, ["demo:latest"],
-                {"CREDS_KEY": "a", "CREDS_IV": "b", "JWT_SECRET": "c", "JWT_REFRESH_SECRET": "d"},
-                allow_registration=False, gateway_api_key="sk-internal-999"
-            )
-            lc_yaml = (Path(td) / "librechat.yaml").read_text(encoding="utf-8")
-            assert 'baseURL: "http://127.0.0.1:11435/v1/"' in lc_yaml
-            assert 'apiKey: "sk-internal-999"' in lc_yaml
-            assert "11434" not in lc_yaml
-        finally:
-            ns2["LIBRECHAT_DIR"] = old_lc_dir
 
     gw_tree = ast.parse(ns2["GATEWAY_CODE"])
     pure_funcs = {

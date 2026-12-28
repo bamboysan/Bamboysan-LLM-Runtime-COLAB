@@ -16,7 +16,7 @@ INSPECT_HF_QUANTIZATIONS = False #@param {type:"boolean"}
 #@markdown ### 2. Performance & Reasoning Mode
 #@markdown - `DEFAULT_CONTEXT_LENGTH`: `Auto (Fit VRAM)` (recommended) picks the largest safe context tier for your GPU VRAM (hybrid-attention aware with VRAM-proportional caps on CPU-offloaded models); `Default` uses each model's full native context length; or select/enter a fixed integer token cap.
 #@markdown - `KV_CACHE_TYPE`: `q8_0` (recommended) cuts KV cache VRAM by about 50% with stable quality; `f16` full precision; `q4_0` maximum memory savings (about 75%).
-#@markdown - `THINKING_MODE`: Default reasoning behavior enforced by Cell 2's unified API Gateway (`:11435`) across external API clients, Open WebUI, and LibreChat when clients do not explicitly specify `think`, `reasoning_effort`, or `chat_template_kwargs.enable_thinking`.
+#@markdown - `THINKING_MODE`: Default reasoning behavior enforced by Cell 2's unified API Gateway (`:11435`) across external API clients and Open WebUI when clients do not explicitly specify `think`, `reasoning_effort`, or `chat_template_kwargs.enable_thinking`.
 #@markdown - `PARAMETER_MODE`: `Model Default (Native)` (recommended) preserves each model's own native sampling and honors client overrides (cleanly stripping previous custom overrides while keeping `TEMPLATE` and `ADAPTER`); `Custom (Manual)` injects Section 3 sampling sliders into each model's Modelfile.
 DEFAULT_CONTEXT_LENGTH = "Auto (Fit VRAM)" #@param ["Auto (Fit VRAM)", "Default", "4096", "8192", "16384", "32768", "65536", "131072", "262144"] {allow-input: true}
 KV_CACHE_TYPE = "q8_0" #@param ["q8_0", "f16", "q4_0"]
@@ -2152,7 +2152,7 @@ def setup_storage_and_gpu():
         "outputs": base_dir / "outputs",
         "logs": base_dir / "logs",
         "history": base_dir / "chat_history",
-        "librechat_data": base_dir / "librechat_data",
+        "openwebui_data": base_dir / "openwebui_data",
         "security": base_dir / "security",
         "cache": base_dir / "service_cache"
     }
@@ -2642,7 +2642,7 @@ def save_state_and_report(dirs, ollama_env, ollama_version, gpu, fixed_context, 
     max_out_str = "Unlimited (-1)" if base_params["num_predict"] == -1 else f"{fmt_ctx(base_params['num_predict'])} tokens"
 
     model_rows = []
-    notes = ["Continue to Cell 2 to launch URL Tunnel, Open WebUI, LibreChat, or Dual Mode, or run Cell 3 for benchmarking and diagnostics."]
+    notes = ["Continue to Cell 2 to launch URL Tunnel, Open WebUI, or Dual Mode, or run Cell 3 for benchmarking and diagnostics."]
     for m in inventory:
         fit = m["vram_fit"]
         meta = " | ".join(x for x in (fmt_bytes(m["size"]), m["params"], m["quant"]) if x)

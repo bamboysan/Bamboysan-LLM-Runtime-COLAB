@@ -1,19 +1,18 @@
 #@title Cell 2 - Service Gateway { display-mode: "form" }
-#@markdown **Bamboysan LLM Runtime COLAB** | Launches your selected service (or Dual Mode) behind the unified local API Gateway (`127.0.0.1:11435`) so `THINKING_MODE` and categorized metrics apply consistently across API clients, Open WebUI, and LibreChat. Each run stops previous services cleanly to conserve RAM and VRAM.
+#@markdown **Bamboysan LLM Runtime COLAB** | Launches your selected service behind the unified local API Gateway (`127.0.0.1:11435`) so `THINKING_MODE` and categorized metrics apply consistently across external API clients and Open WebUI. Each run stops previous services cleanly to conserve RAM and VRAM.
 
 #@markdown ---
 #@markdown ### 1. Service Selection
 #@markdown - `URL Tunnel (API Only)`: Public HTTPS endpoint to the authenticated API Gateway (OpenAI-compatible `/v1` and native Ollama API).
-#@markdown - `Open WebUI (Fast Chat + Thinking UI)`: Lightweight chat UI on port `8080` with collapsible `<think>` reasoning bubbles and 2-generation Drive SQLite backups (no MongoDB or Node.js build required).
-#@markdown - `LibreChat Web UI (Enterprise + MongoDB)`: Full multi-user chat platform on port `3080` with local MongoDB, managed admin account, 2-generation database backups, and Markdown/JSON Drive exports.
-#@markdown - `Dual Mode (API Tunnel + Open WebUI)` / `Dual Mode (API Tunnel + LibreChat)`: Runs BOTH an external API Tunnel (`:11435`) and the selected Web UI simultaneously on independent public tunnels.
-SELECT_SERVICE = "URL Tunnel (API Only)" #@param ["URL Tunnel (API Only)", "Open WebUI (Fast Chat + Thinking UI)", "LibreChat Web UI (Enterprise + MongoDB)", "Dual Mode (API Tunnel + Open WebUI)", "Dual Mode (API Tunnel + LibreChat)"]
+#@markdown - `Open WebUI (Chat + Thinking UI)`: Lightweight chat UI on port `8080` (isolated Python venv) with collapsible `<think>` reasoning bubbles and 2-generation Drive SQLite backups.
+#@markdown - `Dual Mode (API Tunnel + Open WebUI)`: Runs BOTH an external API Tunnel (`:11435`) and Open WebUI (`:8080`) simultaneously on independent public tunnels.
+SELECT_SERVICE = "URL Tunnel (API Only)" #@param ["URL Tunnel (API Only)", "Open WebUI (Chat + Thinking UI)", "Dual Mode (API Tunnel + Open WebUI)"]
 
 #@markdown ---
 #@markdown ### 2. Public Tunnel & Watchdog
 #@markdown - `TryCloudflare`: Free, no token required (random URL per session). Automatically falls back to `localhost.run` on HTTP 429 rate limits.
 #@markdown - `localhost.run`: Free no-token, zero-install SSH tunnel (`.lhr.life` HTTPS URL).
-#@markdown - `Cloudflare Named Tunnel`: Free permanent custom domain (immune to TryCloudflare 429 limits). In Dual Mode, binds your custom domain to Web UI and opens a free companion tunnel for the API.
+#@markdown - `Cloudflare Named Tunnel`: Free permanent custom domain (immune to TryCloudflare 429 limits). In Dual Mode, binds your custom domain to Open WebUI and opens a free companion tunnel for the API.
 #@markdown - `Ngrok`: Provide `NGROK_AUTH_TOKEN` (or Colab Secrets `NGROK_AUTH_TOKEN`). Optional `NGROK_STATIC_DOMAIN` for a fixed URL.
 #@markdown - `ENABLE_TUNNEL_WATCHDOG`: Monitors every active tunnel independently in the background and auto-reconnects if dropped.
 TUNNEL_METHOD = "TryCloudflare (Free, No Token)" #@param ["TryCloudflare (Free, No Token)", "localhost.run (Free, SSH No Token)", "Cloudflare Named Tunnel (Custom Domain)", "Ngrok (Auth Token Required)", "Both (TryCloudflare + Ngrok)"]
@@ -37,28 +36,16 @@ RATE_LIMIT_RPM = 60 #@param {type:"slider", min:0, max:600, step:10}
 MASK_API_KEY_IN_OUTPUT = False #@param {type:"boolean"}
 
 #@markdown ---
-#@markdown ### 4. Shared Web UI Settings (Open WebUI & LibreChat)
-#@markdown - `APP_TITLE`: Display title applied to both Open WebUI (`WEBUI_NAME`) and LibreChat (`APP_TITLE`).
-#@markdown - `ALLOW_PUBLIC_REGISTRATION`: Disabled = admin-only access (Open WebUI allows first-user admin signup then blocks additional registrations; LibreChat closes signup after creating the admin account).
+#@markdown ### 4. Open WebUI Settings
+#@markdown - `APP_TITLE`: Display title applied to Open WebUI (`WEBUI_NAME`).
+#@markdown - `ALLOW_PUBLIC_REGISTRATION`: Disabled = admin-only access (first-boot Admin registration always succeeds via `ENABLE_INITIAL_ADMIN_SIGNUP=true`, while subsequent public signups stay blocked).
 APP_TITLE = "Bamboysan LLM" #@param {type:"string"}
 ALLOW_PUBLIC_REGISTRATION = False #@param {type:"boolean"}
 
 #@markdown ---
-#@markdown ### 5. LibreChat-Only Settings (Ignored by Open WebUI)
-#@markdown - `LIBRECHAT_*`: Managed admin account credentials for LibreChat (leave `LIBRECHAT_PASSWORD` blank to auto-generate and store in Drive).
-#@markdown - `CUSTOM_FOOTER`, `UPGRADE_LIBRECHAT`, `AUTO_EXPORT_LIBRECHAT_MD`: Branding footer, release rebuild trigger, and automatic Markdown/JSON conversation exports for LibreChat.
-LIBRECHAT_ADMIN_NAME = "Administrator" #@param {type:"string"}
-LIBRECHAT_USERNAME = "admin" #@param {type:"string"}
-LIBRECHAT_EMAIL = "admin@local.ai" #@param {type:"string"}
-LIBRECHAT_PASSWORD = "" #@param {type:"string"}
-CUSTOM_FOOTER = "" #@param {type:"string"}
-UPGRADE_LIBRECHAT = False #@param {type:"boolean"}
-AUTO_EXPORT_LIBRECHAT_MD = True #@param {type:"boolean"}
-
-#@markdown ---
-#@markdown ### 6. Caching, Synchronization & Lifecycle
-#@markdown - `CACHE_BUILD_IN_DRIVE`: Caches LibreChat build archive and Open WebUI isolated venv wheel cache in Drive for faster startups in future sessions.
-#@markdown - `SYNC_INTERVAL_SEC`: Interval between 2-generation database backups (Open WebUI SQLite / LibreChat MongoDB) and conversation exports.
+#@markdown ### 5. Caching, Backup & Lifecycle
+#@markdown - `CACHE_BUILD_IN_DRIVE`: Caches Open WebUI isolated venv package wheels in Drive for faster startups in future sessions.
+#@markdown - `SYNC_INTERVAL_SEC`: Interval between 2-generation Open WebUI SQLite online backups to Google Drive.
 #@markdown - `UNLOAD_VRAM_ON_SWITCH`: Unloads active Ollama models from VRAM when switching services.
 #@markdown - `STOP_ALL_SERVICES_ONLY`: Stops all running services and tunnels (leaving Ollama on standby).
 CACHE_BUILD_IN_DRIVE = True #@param {type:"boolean"}
@@ -91,33 +78,19 @@ OLLAMA_API = "http://127.0.0.1:11434"
 STATE_FILE = Path("/content/ollama_workspace_state.json")
 SERVICE_PID_FILE = Path("/content/active_service_pids.json")
 LOCAL_LOG_DIR = Path("/content/runtime_logs")
-LIBRECHAT_DIR = Path("/content/LibreChat")
-LOCAL_MONGO_DIR = Path("/content/mongodb_data")
 LOCAL_OPENWEBUI_DIR = Path("/content/openwebui_data")
 OPENWEBUI_VENV_DIR = Path("/content/openwebui_venv")
 GATEWAY_SCRIPT = Path("/content/ollama_gateway.py")
 GATEWAY_PORT = 11435
 GATEWAY_API = f"http://127.0.0.1:{GATEWAY_PORT}"
 OPENWEBUI_PORT = 8080
-LIBRECHAT_PORT = 3080
-NODE_VERSION = "v22.14.0"
-LIBRECHAT_CONFIG_VERSION = "1.2.1"
 VALID_HEALTH_CODES = (200, 204, 301, 302, 401)
 RESERVED_CF_SUBDOMAINS = {"api", "www", "argotunnel", "update", "dash", "developers"}
 RESERVED_LHR_SUBDOMAINS = {"admin", "www", "docs", "status", "twitter"}
-MONGO_URLS = {
-    "24": [
-        "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2404-8.0.4.tgz",
-        "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-7.0.14.tgz"
-    ],
-    "22": ["https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-7.0.14.tgz"]
-}
 TOTAL_STEPS = 4
 
 _SYNC_LOCK = getattr(sys, "_bamboy_sync_lock", None) or threading.Lock()
 sys._bamboy_sync_lock = _SYNC_LOCK
-_EXPORT_INDEX = getattr(sys, "_bamboy_export_index", None) or {}
-sys._bamboy_export_index = _EXPORT_INDEX
 
 
 class RuntimeSetupError(Exception):
@@ -182,14 +155,6 @@ def parse_service_selection(selection=None):
     raw = str(selection if selection is not None else SELECT_SERVICE).strip()
     low = raw.lower()
     if "dual" in low:
-        if "librechat" in low:
-            return {
-                "code": "DUAL_LIBRECHAT",
-                "expose_api": True,
-                "webui": "librechat",
-                "dual": True,
-                "title": "Dual Mode (API Tunnel + LibreChat)"
-            }
         return {
             "code": "DUAL_OPENWEBUI",
             "expose_api": True,
@@ -204,14 +169,6 @@ def parse_service_selection(selection=None):
             "webui": "openwebui",
             "dual": False,
             "title": "Open WebUI"
-        }
-    if "librechat" in low:
-        return {
-            "code": "LIBRECHAT",
-            "expose_api": False,
-            "webui": "librechat",
-            "dual": False,
-            "title": "LibreChat Web UI"
         }
     return {
         "code": "URL_TUNNEL",
@@ -451,7 +408,7 @@ def run_logged(cmd, log_path, cwd=None, env=None, label="Command"):
         raise RuntimeSetupError(
             f"{label} Failed",
             f"Process exited with code {res.returncode}.",
-            [f"Inspect full log at {log_path}.", "Re-run Cell 2 or enable UPGRADE_LIBRECHAT if the cache is corrupted."]
+            [f"Inspect full log at {log_path}.", "Re-run Cell 2."]
         )
 
 
@@ -509,160 +466,15 @@ def ollama_alive():
         return False
 
 
-def format_env_line(key, value):
-    clean = str(value).replace("\r", " ").replace("\n", " ")
-    if any(c in clean for c in (" ", "#", '"', "'")):
-        return f"{key}={json.dumps(clean)}"
-    return f"{key}={clean}"
-
-
 # ----------------------------------------------------------------------------
-# LibreChat synchronization (Markdown/JSON export & 2-generation MongoDB backup)
+# Open WebUI backup synchronization (2-generation SQLite online backup)
 # ----------------------------------------------------------------------------
-def _message_text(msg):
-    text = msg.get("text") or ""
-    if str(text).strip():
-        return str(text)
-    parts = []
-    for item in msg.get("content") or []:
-        if isinstance(item, dict) and item.get("type") == "text":
-            value = item.get("text")
-            if isinstance(value, dict):
-                value = value.get("value", "")
-            if value:
-                parts.append(str(value))
-    return "\n\n".join(parts)
-
-
-def export_conversations(db, md_dir, json_dir):
-    exported = 0
-    for conv in db["conversations"].find({}, {"conversationId": 1, "title": 1, "model": 1, "updatedAt": 1}):
-        conv_id = conv.get("conversationId")
-        if not conv_id:
-            continue
-        stamp = str(conv.get("updatedAt", ""))
-        if _EXPORT_INDEX.get(conv_id) == stamp:
-            continue
-        msgs = list(db["messages"].find({"conversationId": conv_id}).sort("createdAt", 1))
-        if not msgs:
-            continue
-        title = conv.get("title") or "Untitled Chat"
-        model = conv.get("model") or "Ollama"
-        slug = f"{re.sub(r'[^A-Za-z0-9_-]+', '_', title).strip('_')[:60] or 'chat'}_{conv_id[:8]}"
-        for folder, ext in ((md_dir, "md"), (json_dir, "json")):
-            for old in folder.glob(f"*_{conv_id[:8]}.{ext}"):
-                if old.stem != slug:
-                    old.unlink(missing_ok=True)
-
-        payload = {
-            "conversationId": conv_id, "title": title, "model": model, "updatedAt": stamp,
-            "messages": [{
-                "sender": m.get("sender") or ("User" if m.get("isCreatedByUser") else model),
-                "isCreatedByUser": bool(m.get("isCreatedByUser")),
-                "text": _message_text(m),
-                "createdAt": str(m.get("createdAt", ""))
-            } for m in msgs]
-        }
-        (json_dir / f"{slug}.json").write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-
-        md = [f"# {title}", "", f"- Model: `{model}`", f"- Conversation ID: `{conv_id}`",
-              f"- Last updated: `{stamp}`", "", "---", ""]
-        for m in payload["messages"]:
-            role = "User" if m["isCreatedByUser"] else m["sender"]
-            md.append(f"### {role}\n\n{m['text']}\n\n---\n")
-        (md_dir / f"{slug}.md").write_text("\n".join(md), encoding="utf-8")
-        _EXPORT_INDEX[conv_id] = stamp
-        exported += 1
-    return exported
-
-
 def verify_zst_archive(archive_path):
     if not archive_path.exists() or archive_path.stat().st_size == 0:
         return False
     res = subprocess.run(["tar", "-I", "zstd", "-tf", str(archive_path)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return res.returncode == 0
-
-
-def backup_mongodb(client, lc_drive_dir, logs_dir):
-    """Consistent 2-generation backup: fsyncLock -> local archive -> unlock -> rotate prev -> atomic copy."""
-    if not LOCAL_MONGO_DIR.exists() or not any(LOCAL_MONGO_DIR.iterdir()):
-        return False
-    archive = lc_drive_dir / "mongodb_backup.tar.zst"
-    prev_archive = lc_drive_dir / "mongodb_backup.prev.tar.zst"
-    local_tmp = Path("/content/mongodb_backup.tmp.tar.zst")
-    drive_tmp = lc_drive_dir / "mongodb_backup.tmp.tar.zst"
-    locked, ok = False, False
-    try:
-        client.admin.command("fsync", lock=True)
-        locked = True
-        res = subprocess.run(
-            ["tar", "-I", "zstd -1 -T0", "--exclude=./diagnostic.data", "--exclude=./mongod.lock",
-             "-cf", str(local_tmp), "-C", str(LOCAL_MONGO_DIR), "."],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
-        ok = res.returncode == 0 and local_tmp.exists() and local_tmp.stat().st_size > 0
-    except Exception:
-        ok = False
-    finally:
-        if locked:
-            try:
-                client.admin.command("fsyncUnlock")
-            except Exception:
-                pass
-    if ok:
-        if archive.exists() and archive.stat().st_size > 0:
-            try:
-                prev_tmp = lc_drive_dir / "mongodb_backup.prev.tmp.tar.zst"
-                shutil.copyfile(archive, prev_tmp)
-                prev_tmp.replace(prev_archive)
-            except Exception:
-                pass
-        try:
-            shutil.copyfile(local_tmp, drive_tmp)
-            drive_tmp.replace(archive)
-        except Exception:
-            drive_tmp.unlink(missing_ok=True)
-            ok = False
-        if ok:
-            try:
-                (logs_dir / "librechat_backup_status.json").write_text(json.dumps({
-                    "updated_at": datetime.now().isoformat(),
-                    "primary_archive": str(archive),
-                    "primary_size_bytes": archive.stat().st_size,
-                    "previous_archive": str(prev_archive) if prev_archive.exists() else None,
-                    "generations": 2 if prev_archive.exists() else 1
-                }, indent=2), encoding="utf-8")
-            except Exception:
-                pass
-    local_tmp.unlink(missing_ok=True)
-    return ok
-
-
-def sync_librechat_once(base_dir, export_md=True):
-    with _SYNC_LOCK:
-        lc_drive_dir = base_dir / "librechat_data"
-        logs_dir = base_dir / "logs"
-        md_dir = base_dir / "outputs" / "librechat_markdown"
-        json_dir = base_dir / "chat_history" / "librechat_json"
-        for d in (lc_drive_dir, logs_dir, md_dir, json_dir):
-            d.mkdir(parents=True, exist_ok=True)
-        client = None
-        try:
-            from pymongo import MongoClient
-            client = MongoClient("mongodb://127.0.0.1:27017/", serverSelectionTimeoutMS=3000)
-            client.admin.command("ping")
-            if export_md:
-                try:
-                    export_conversations(client["LibreChat"], md_dir, json_dir)
-                except Exception:
-                    pass
-            return backup_mongodb(client, lc_drive_dir, logs_dir)
-        except Exception:
-            return False
-        finally:
-            if client is not None:
-                client.close()
 
 
 def sync_openwebui_once(base_dir):
@@ -743,15 +555,11 @@ def sync_openwebui_once(base_dir):
 # ----------------------------------------------------------------------------
 # Service lifecycle & Tunnel Watchdog
 # ----------------------------------------------------------------------------
-def mongod_running():
-    return subprocess.run(["pgrep", "-f", "mongod --dbpath"], stdout=subprocess.DEVNULL).returncode == 0
-
-
 def stop_all_previous_services(state):
     log_step(1, "Stopping Previous Services & Tunnels")
     base_dir = Path(state["drive_workspace"])
 
-    for attr in ("_librechat_sync_stop_event", "_openwebui_sync_stop_event", "_bamboy_tunnel_watchdog_stop"):
+    for attr in ("_openwebui_sync_stop_event", "_bamboy_tunnel_watchdog_stop"):
         evt = getattr(sys, attr, None)
         if evt is not None:
             evt.set()
@@ -764,10 +572,6 @@ def stop_all_previous_services(state):
         except Exception:
             pid_info = {}
     prev_service = pid_info.get("service", "")
-    if prev_service in ("LIBRECHAT", "DUAL_LIBRECHAT") and mongod_running():
-        log("INFO", "Saving final LibreChat database backup to Google Drive ...")
-        if sync_librechat_once(base_dir, export_md=AUTO_EXPORT_LIBRECHAT_MD):
-            log("OK", "2-generation LibreChat database backup saved.")
     if prev_service in ("OPENWEBUI", "DUAL_OPENWEBUI") and LOCAL_OPENWEBUI_DIR.exists():
         log("INFO", "Saving final Open WebUI SQLite backup to Google Drive ...")
         if sync_openwebui_once(base_dir):
@@ -783,23 +587,17 @@ def stop_all_previous_services(state):
     except Exception:
         pass
 
-    if mongod_running() and shutil.which("mongod"):
-        subprocess.run(["mongod", "--dbpath", str(LOCAL_MONGO_DIR), "--shutdown"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     stop_patterns = (
         "cloudflared tunnel", "nokey@localhost.run", "ngrok",
-        "api/server/index.js", "open-webui serve", "open_webui",
-        "ollama_gateway.py", "mongod --dbpath"
+        "open-webui serve", "open_webui", "ollama_gateway.py"
     )
     for pattern in stop_patterns:
         subprocess.run(["pkill", "-TERM", "-f", pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     for _ in range(16):
         busy = (
-            mongod_running()
-            or port_listening(GATEWAY_PORT)
+            port_listening(GATEWAY_PORT)
             or port_listening(OPENWEBUI_PORT)
-            or port_listening(LIBRECHAT_PORT)
             or process_pattern_running("ollama_gateway.py")
             or process_pattern_running("open-webui serve")
             or process_pattern_running("cloudflared tunnel")
@@ -1722,7 +1520,7 @@ def launch_api_gateway(state, logs_dir, expose_public_api=True):
     """
     Always launches the lightweight API Gateway on 127.0.0.1:11435 in front of Ollama.
     Generates a fresh per-session rate-limit-exempt GATEWAY_INTERNAL_KEY ('webui-internal')
-    for Open WebUI and LibreChat while keeping external API keys and quotas fully isolated.
+    for Open WebUI while keeping external API keys and quotas fully isolated.
     """
     base_dir = Path(state["drive_workspace"])
     thinking_mode = state.get("thinking_mode") or "Auto (Model Default)"
@@ -1786,6 +1584,7 @@ def build_openwebui_env(data_dir, secret_key, gateway_api_key="ollama", gateway_
         "WEBUI_SECRET_KEY": str(secret_key),
         "WEBUI_NAME": title,
         "WEBUI_AUTH": "true",
+        "ENABLE_INITIAL_ADMIN_SIGNUP": "true",
         "ENABLE_SIGNUP": "true" if signup else "false",
         "ENABLE_PERSISTENT_CONFIG": "false",
         "DEFAULT_USER_ROLE": "user",
@@ -1942,429 +1741,6 @@ def launch_openwebui(state, logs_dir, gateway_api_key="ollama"):
     }
 
 
-# ----------------------------------------------------------------------------
-# Service 3: LibreChat (Wired through Gateway :11435)
-# ----------------------------------------------------------------------------
-def ensure_nodejs():
-    current = subprocess.run(["node", "-v"], capture_output=True, text=True).stdout.strip() if shutil.which("node") else ""
-    if not current.startswith(("v20.", "v22.", "v24.")):
-        log("INFO", f"Installing Node.js {NODE_VERSION} LTS ...")
-        url = f"https://nodejs.org/dist/{NODE_VERSION}/node-{NODE_VERSION}-linux-x64.tar.xz"
-        subprocess.run(["curl", "-fsSL", url, "-o", "/content/node.tar.xz"], check=True)
-        subprocess.run("tar -xJf /content/node.tar.xz -C /usr/local --strip-components=1 && rm -f /content/node.tar.xz",
-                       shell=True, check=True)
-        current = subprocess.run(["node", "-v"], capture_output=True, text=True).stdout.strip()
-    log("OK", f"Node.js {current}")
-
-
-def ensure_mongodb(logs_dir, db_archive, prev_archive):
-    LOCAL_MONGO_DIR.mkdir(parents=True, exist_ok=True)
-    ensure_pip_packages([("pymongo", "pymongo"), ("bcrypt", "bcrypt")])
-    if shutil.which("mongod") is None:
-        os_version = "22"
-        try:
-            for line in Path("/etc/os-release").read_text().splitlines():
-                if line.startswith("VERSION_ID="):
-                    os_version = line.split("=", 1)[1].strip('"').split(".")[0]
-        except Exception:
-            pass
-        installed = False
-        for url in MONGO_URLS.get(os_version, MONGO_URLS["22"]):
-            log("INFO", f"Installing local MongoDB ({url.rsplit('/', 1)[-1]}) ...")
-            res = subprocess.run(f'curl -fsSL "{url}" -o /content/mongodb.tgz && '
-                                 f'tar -xzf /content/mongodb.tgz -C /usr/local --strip-components=1',
-                                 shell=True, stderr=subprocess.DEVNULL)
-            Path("/content/mongodb.tgz").unlink(missing_ok=True)
-            if res.returncode == 0 and shutil.which("mongod"):
-                installed = True
-                break
-        if not installed:
-            raise RuntimeSetupError(
-                "MongoDB Installation Failed",
-                "Could not download the MongoDB binary.",
-                ["Verify Colab network connectivity and re-run Cell 2."]
-            )
-
-    if not any(LOCAL_MONGO_DIR.iterdir()):
-        for candidate, label in ((db_archive, "primary"), (prev_archive, "previous generation")):
-            if verify_zst_archive(candidate):
-                log("INFO", f"Restoring chat database ({label}: {candidate.name}) ...")
-                res = subprocess.run(["tar", "-I", "zstd", "-xf", str(candidate), "-C", str(LOCAL_MONGO_DIR)], check=False)
-                if res.returncode == 0:
-                    break
-                shutil.rmtree(LOCAL_MONGO_DIR, ignore_errors=True)
-                LOCAL_MONGO_DIR.mkdir(parents=True, exist_ok=True)
-
-    LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
-    mongo_log = LOCAL_LOG_DIR / "mongodb.log"
-    res = subprocess.run(
-        ["mongod", "--dbpath", str(LOCAL_MONGO_DIR), "--logpath", str(mongo_log), "--logappend",
-         "--bind_ip", "127.0.0.1", "--port", "27017", "--fork"],
-        capture_output=True, text=True
-    )
-    if res.returncode != 0:
-        print(tail_file(mongo_log))
-        raise RuntimeSetupError(
-            "MongoDB Failed to Start",
-            "mongod failed to start on port 27017.",
-            [f"Inspect log at {mongo_log}.", "Re-run Cell 2."]
-        )
-    log("OK", "MongoDB online at 127.0.0.1:27017")
-
-
-def resolve_librechat_ref():
-    """Fetches the latest stable LibreChat release tag (vX.Y.Z), falling back to main."""
-    try:
-        req = urllib.request.Request(
-            "https://api.github.com/repos/danny-avila/LibreChat/releases?per_page=30",
-            headers={"User-Agent": APP_NAME, "Accept": "application/vnd.github+json"}
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            for rel in json.loads(resp.read().decode("utf-8")):
-                tag = rel.get("tag_name", "")
-                if not rel.get("draft") and not rel.get("prerelease") and re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-                    return tag
-    except Exception:
-        pass
-    return "main"
-
-
-def ensure_librechat_build(cache_archive, legacy_cache, logs_dir):
-    index_html = LIBRECHAT_DIR / "client" / "dist" / "index.html"
-    version_file = LIBRECHAT_DIR / ".runtime_version"
-    LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
-    build_log = LOCAL_LOG_DIR / "librechat_build.log"
-
-    if UPGRADE_LIBRECHAT and LIBRECHAT_DIR.exists():
-        log("INFO", "Upgrade mode: removing local LibreChat build ...")
-        shutil.rmtree(LIBRECHAT_DIR)
-
-    if not (index_html.exists() and (LIBRECHAT_DIR / "node_modules").exists()):
-        active_cache = cache_archive if cache_archive.exists() else (legacy_cache if legacy_cache.exists() else None)
-        if CACHE_BUILD_IN_DRIVE and active_cache is not None and not UPGRADE_LIBRECHAT:
-            log("INFO", f"Restoring LibreChat build cache from Drive ({active_cache.name}) ...")
-            if LIBRECHAT_DIR.exists():
-                shutil.rmtree(LIBRECHAT_DIR)
-            subprocess.run(["tar", "-I", "zstd", "-xf", str(active_cache), "-C", "/content"], check=False)
-
-        if not index_html.exists():
-            ref = resolve_librechat_ref()
-            log("INFO", f"Building LibreChat {ref} from source (initial build takes ~3-6 minutes) ...")
-            if LIBRECHAT_DIR.exists():
-                shutil.rmtree(LIBRECHAT_DIR)
-            run_logged(["git", "clone", "--depth", "1", "--branch", ref,
-                        "https://github.com/danny-avila/LibreChat.git", str(LIBRECHAT_DIR)],
-                       build_log, label="git clone LibreChat")
-            build_env = os.environ.copy()
-            build_env.update({"HUSKY": "0", "NODE_OPTIONS": "--max-old-space-size=8192", "CI": "true"})
-            run_logged("npm ci --no-audit --no-fund", build_log, cwd=str(LIBRECHAT_DIR), env=build_env, label="npm ci")
-            run_logged("npm run frontend", build_log, cwd=str(LIBRECHAT_DIR), env=build_env, label="npm run frontend")
-            version_file.write_text(ref, encoding="utf-8")
-            log("OK", "LibreChat build completed.")
-            if CACHE_BUILD_IN_DRIVE:
-                log("INFO", "Saving build cache to Google Drive ...")
-                local_tmp = Path("/content/librechat_build_cache.tmp.tar.zst")
-                res = subprocess.run(
-                    ["tar", "-I", "zstd -1 -T0", "--exclude=LibreChat/.env", "--exclude=LibreChat/librechat.yaml",
-                     "-cf", str(local_tmp), "-C", "/content", "LibreChat"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-                )
-                if res.returncode == 0:
-                    drive_tmp = cache_archive.with_suffix(".tmp")
-                    try:
-                        shutil.copyfile(local_tmp, drive_tmp)
-                        drive_tmp.replace(cache_archive)
-                        log("OK", f"Build cache saved: {cache_archive}")
-                    except Exception as e:
-                        drive_tmp.unlink(missing_ok=True)
-                        log("WARN", f"Failed to copy build cache to Drive: {e}")
-                local_tmp.unlink(missing_ok=True)
-
-    version = version_file.read_text(encoding="utf-8").strip() if version_file.exists() else "unknown"
-    log("OK", f"LibreChat ready (version {version}).")
-    return version
-
-
-def link_persistent_dir(app_path, drive_path):
-    drive_path.mkdir(parents=True, exist_ok=True)
-    app_path.parent.mkdir(parents=True, exist_ok=True)
-    if app_path.is_symlink():
-        if Path(os.readlink(app_path)) == drive_path:
-            return
-        app_path.unlink()
-    elif app_path.exists():
-        for item in app_path.iterdir():
-            dest = drive_path / item.name
-            if not dest.exists():
-                shutil.move(str(item), str(dest))
-        shutil.rmtree(app_path, ignore_errors=True)
-    app_path.symlink_to(drive_path, target_is_directory=True)
-
-
-def resolve_admin_credentials(lc_drive_dir):
-    cred_file = lc_drive_dir / "admin_credentials.json"
-    stored = {}
-    if cred_file.exists():
-        try:
-            stored = json.loads(cred_file.read_text(encoding="utf-8"))
-        except Exception:
-            stored = {}
-    email = (LIBRECHAT_EMAIL.strip() or stored.get("email") or "admin@local.ai").lower()
-    username = re.sub(r"[^a-z0-9_.-]", "", (LIBRECHAT_USERNAME.strip() or email.split("@")[0]).lower()) or "admin"
-    name = LIBRECHAT_ADMIN_NAME.strip() or "Administrator"
-    password = LIBRECHAT_PASSWORD.strip()
-    source = "form"
-    if not password:
-        if stored.get("email") == email and stored.get("password"):
-            password, source = stored["password"], "persisted in Drive"
-        else:
-            password, source = secrets.token_urlsafe(14), "auto-generated"
-    if not 8 <= len(password) <= 128:
-        raise RuntimeSetupError(
-            "Invalid LibreChat Password",
-            f"LIBRECHAT_PASSWORD length ({len(password)}) must be between 8 and 128 characters.",
-            ["Enter a password of at least 8 characters or leave blank to auto-generate one."]
-        )
-    if len(name) < 3:
-        name = "Administrator"
-    creds = {"email": email, "username": username, "name": name, "password": password}
-    cred_file.write_text(json.dumps({**creds, "updated_at": datetime.now().isoformat()}, indent=2), encoding="utf-8")
-    return creds, source
-
-
-def admin_exists(email):
-    from pymongo import MongoClient
-    client = MongoClient("mongodb://127.0.0.1:27017/", serverSelectionTimeoutMS=5000)
-    try:
-        return client["LibreChat"]["users"].find_one({"email": email}) is not None
-    finally:
-        client.close()
-
-
-def write_librechat_config(state, models, keys, allow_registration, gateway_api_key="ollama", gateway_url=None):
-    yaml_path = LIBRECHAT_DIR / "librechat.yaml"
-    gw_base = (gateway_url or GATEWAY_API).rstrip("/")
-    lc_api_key = str(gateway_api_key or "ollama")
-    default_models = models or [state.get("active_model") or "model:latest"]
-    footer = f"  customFooter: {json.dumps(CUSTOM_FOOTER.strip())}\n" if CUSTOM_FOOTER.strip() else ""
-    yaml_path.write_text(f"""version: {LIBRECHAT_CONFIG_VERSION}
-cache: true
-interface:
-  prompts: true
-  bookmarks: true
-  multiConvo: true
-  agents: true
-{footer}endpoints:
-  custom:
-    - name: "Ollama"
-      apiKey: {json.dumps(lc_api_key)}
-      baseURL: "{gw_base}/v1/"
-      models:
-        default: {json.dumps(default_models)}
-        fetch: true
-      titleConvo: true
-      titleModel: "current_model"
-      summarize: false
-      summaryModel: "current_model"
-      forcePrompt: false
-      modelDisplayLabel: "Ollama"
-""", encoding="utf-8")
-
-    env = {
-        "HOST": "127.0.0.1",
-        "PORT": str(LIBRECHAT_PORT),
-        "NODE_ENV": "production",
-        "MONGO_URI": "mongodb://127.0.0.1:27017/LibreChat",
-        "CONFIG_PATH": str(yaml_path),
-        "ENDPOINTS": "custom,agents",
-        "APP_TITLE": APP_TITLE.strip() or "LibreChat",
-        "ALLOW_REGISTRATION": "true" if allow_registration else "false",
-        "ALLOW_EMAIL_LOGIN": "true",
-        "ALLOW_SOCIAL_LOGIN": "false",
-        "ALLOW_SOCIAL_REGISTRATION": "false",
-        "ALLOW_PASSWORD_RESET": "false",
-        "ALLOW_UNVERIFIED_EMAIL_LOGIN": "true",
-        "SEARCH": "false",
-        "NO_INDEX": "true",
-        "TRUST_PROXY": "1",
-        "DEBUG_LOGGING": "false",
-        "CREDS_KEY": keys["CREDS_KEY"],
-        "CREDS_IV": keys["CREDS_IV"],
-        "JWT_SECRET": keys["JWT_SECRET"],
-        "JWT_REFRESH_SECRET": keys["JWT_REFRESH_SECRET"],
-        "SESSION_EXPIRY": "86400000",
-        "REFRESH_TOKEN_EXPIRY": "604800000"
-    }
-    (LIBRECHAT_DIR / ".env").write_text("\n".join(format_env_line(k, v) for k, v in env.items()) + "\n", encoding="utf-8")
-
-
-def start_librechat_backend(log_path):
-    run_env = os.environ.copy()
-    run_env["NODE_ENV"] = "production"
-    with open(log_path, "a") as lf:
-        proc = subprocess.Popen(["node", "api/server/index.js"], cwd=str(LIBRECHAT_DIR), stdout=lf,
-                                stderr=subprocess.STDOUT, env=run_env, start_new_session=True)
-    if not wait_for_local_port(LIBRECHAT_PORT, timeout=120, path="/health", proc=proc):
-        print(tail_file(log_path, 30))
-        raise RuntimeSetupError(
-            "LibreChat Failed to Start",
-            f"LibreChat backend did not respond on port {LIBRECHAT_PORT}.",
-            [f"Inspect log at {log_path}.", "Re-run Cell 2 or enable UPGRADE_LIBRECHAT."]
-        )
-    return proc
-
-
-def stop_process(proc):
-    kill_process_tree(proc.pid)
-    try:
-        proc.wait(timeout=20)
-    except Exception:
-        kill_process_tree(proc.pid, signal.SIGKILL)
-    for _ in range(20):
-        if not port_listening(LIBRECHAT_PORT):
-            break
-        time.sleep(0.5)
-
-
-def register_admin(creds):
-    payload = json.dumps({
-        "name": creds["name"], "username": creds["username"], "email": creds["email"],
-        "password": creds["password"], "confirm_password": creds["password"]
-    }).encode("utf-8")
-    req = urllib.request.Request(f"http://127.0.0.1:{LIBRECHAT_PORT}/api/auth/register", data=payload,
-                                 headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=15):
-            return True, ""
-    except urllib.error.HTTPError as e:
-        return False, e.read().decode("utf-8", errors="ignore")[:300]
-    except Exception as e:
-        return False, str(e)
-
-
-def sync_admin_account(creds):
-    """Ensures the admin user has ADMIN role, verified email, and synchronized bcrypt password."""
-    import bcrypt
-    from pymongo import MongoClient
-    client = MongoClient("mongodb://127.0.0.1:27017/", serverSelectionTimeoutMS=5000)
-    try:
-        users = client["LibreChat"]["users"]
-        doc = users.find_one({"email": creds["email"]})
-        if doc is None:
-            return "missing"
-        update = {"emailVerified": True, "role": "ADMIN"}
-        stored_hash = doc.get("password") or ""
-        try:
-            valid = bool(stored_hash) and bcrypt.checkpw(creds["password"].encode(), stored_hash.encode())
-        except ValueError:
-            valid = False
-        if not valid:
-            update["password"] = bcrypt.hashpw(creds["password"].encode(), bcrypt.gensalt(10)).decode()
-        users.update_one({"_id": doc["_id"]}, {"$set": update})
-        return "password_synced" if not valid else "ok"
-    finally:
-        client.close()
-
-
-def launch_librechat(state, models, gateway_api_key="ollama"):
-    ensure_system_tools("zstd", "curl")
-    base_dir = Path(state["drive_workspace"])
-    logs_dir = base_dir / "logs"
-    lc_drive_dir = base_dir / "librechat_data"
-    md_dir = base_dir / "outputs" / "librechat_markdown"
-    json_dir = base_dir / "chat_history" / "librechat_json"
-    cache_archive = base_dir / "service_cache" / "librechat_build_cache.tar.zst"
-    legacy_cache = lc_drive_dir / "librechat_build_cache.tar.zst"
-    db_archive = lc_drive_dir / "mongodb_backup.tar.zst"
-    prev_archive = lc_drive_dir / "mongodb_backup.prev.tar.zst"
-    keys_file = lc_drive_dir / "security_keys.json"
-    for d in (logs_dir, lc_drive_dir, md_dir, json_dir, cache_archive.parent):
-        d.mkdir(parents=True, exist_ok=True)
-
-    ensure_mongodb(logs_dir, db_archive, prev_archive)
-    ensure_nodejs()
-    version = ensure_librechat_build(cache_archive, legacy_cache, logs_dir)
-
-    req_keys = ("CREDS_KEY", "CREDS_IV", "JWT_SECRET", "JWT_REFRESH_SECRET")
-    keys = {}
-    if keys_file.exists():
-        try:
-            loaded_keys = json.loads(keys_file.read_text(encoding="utf-8"))
-            if isinstance(loaded_keys, dict) and all(loaded_keys.get(k) for k in req_keys):
-                keys = loaded_keys
-        except Exception:
-            keys = {}
-    if not keys:
-        keys = {
-            "CREDS_KEY": secrets.token_hex(32), "CREDS_IV": secrets.token_hex(16),
-            "JWT_SECRET": secrets.token_hex(32), "JWT_REFRESH_SECRET": secrets.token_hex(32)
-        }
-        write_json_atomic(keys_file, keys)
-
-    link_persistent_dir(LIBRECHAT_DIR / "client" / "public" / "images", lc_drive_dir / "uploads")
-    link_persistent_dir(LIBRECHAT_DIR / "uploads", lc_drive_dir / "files")
-
-    creds, pwd_source = resolve_admin_credentials(lc_drive_dir)
-    has_admin = admin_exists(creds["email"])
-    LOCAL_LOG_DIR.mkdir(parents=True, exist_ok=True)
-    lc_log = LOCAL_LOG_DIR / "librechat_server.log"
-
-    write_librechat_config(
-        state, models, keys,
-        allow_registration=(ALLOW_PUBLIC_REGISTRATION or not has_admin),
-        gateway_api_key=gateway_api_key,
-        gateway_url=GATEWAY_API
-    )
-    proc = start_librechat_backend(lc_log)
-
-    if not has_admin:
-        ok, detail = register_admin(creds)
-        if ok:
-            log("OK", f"Admin account created: {creds['email']}")
-        else:
-            log("WARN", f"Admin API registration failed: {detail}")
-        if not ALLOW_PUBLIC_REGISTRATION:
-            log("INFO", "Closing public registration and reloading LibreChat ...")
-            stop_process(proc)
-            write_librechat_config(
-                state, models, keys,
-                allow_registration=False,
-                gateway_api_key=gateway_api_key,
-                gateway_url=GATEWAY_API
-            )
-            proc = start_librechat_backend(lc_log)
-
-    account_status = sync_admin_account(creds)
-    if account_status == "missing":
-        log("WARN", "Admin account not found in MongoDB. Inspect the LibreChat log.")
-    elif account_status == "password_synced":
-        log("OK", "Admin account password synchronized with configuration.")
-    else:
-        log("OK", f"Admin account ready: {creds['email']}")
-
-    stop_evt = threading.Event()
-    sys._librechat_sync_stop_event = stop_evt
-
-    def _sync_worker():
-        while not stop_evt.wait(int(SYNC_INTERVAL_SEC)):
-            try:
-                sync_librechat_once(base_dir, export_md=AUTO_EXPORT_LIBRECHAT_MD)
-            except Exception:
-                pass
-
-    threading.Thread(target=_sync_worker, daemon=True).start()
-    log("OK", f"LibreChat active on port {LIBRECHAT_PORT} (backend -> {GATEWAY_API}/v1 | 2-gen backup every {SYNC_INTERVAL_SEC}s).")
-    return proc.pid, {
-        "version": version,
-        "creds": creds,
-        "password_source": pwd_source,
-        "account_status": account_status,
-        "md_dir": str(md_dir),
-        "json_dir": str(json_dir),
-        "db_archive": str(db_archive)
-    }
-
-
 def build_client_snippets(primary_url, api_key, model, mask_key=None):
     shown_key = format_api_key_for_output(api_key, mask_output=mask_key)
     base_url = f"{primary_url.rstrip('/')}/v1"
@@ -2405,17 +1781,13 @@ def build_client_snippets(primary_url, api_key, model, mask_key=None):
 # ----------------------------------------------------------------------------
 # Orchestration
 # ----------------------------------------------------------------------------
-def cleanup_failed_launch(tracked_pids, is_librechat=False):
-    for attr in ("_librechat_sync_stop_event", "_openwebui_sync_stop_event"):
-        evt = getattr(sys, attr, None)
-        if evt is not None:
-            evt.set()
-            setattr(sys, attr, None)
+def cleanup_failed_launch(tracked_pids):
+    evt = getattr(sys, "_openwebui_sync_stop_event", None)
+    if evt is not None:
+        evt.set()
+        setattr(sys, "_openwebui_sync_stop_event", None)
     for pid in tracked_pids:
         kill_process_tree(pid)
-    if is_librechat and mongod_running() and shutil.which("mongod"):
-        subprocess.run(["mongod", "--dbpath", str(LOCAL_MONGO_DIR), "--shutdown"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def run_service_launcher():
@@ -2440,12 +1812,8 @@ def run_service_launcher():
     webui_extra = {}
     webui_port = None
 
-    # Step 3: Always launch the unified API Gateway on 127.0.0.1:11435, then optional Web UI
-    step3_title = "Starting Unified API Gateway"
-    if plan["webui"] == "openwebui":
-        step3_title = "Starting Unified API Gateway & Open WebUI"
-    elif plan["webui"] == "librechat":
-        step3_title = "Starting Unified API Gateway & LibreChat Web UI"
+    # Step 3: Always launch the unified API Gateway on 127.0.0.1:11435, then optional Open WebUI
+    step3_title = "Starting Unified API Gateway & Open WebUI" if plan["webui"] == "openwebui" else "Starting Unified API Gateway"
     log_step(3, step3_title)
 
     try:
@@ -2457,12 +1825,8 @@ def run_service_launcher():
             ow_pid, webui_extra = launch_openwebui(state, logs_dir, gateway_api_key=internal_key)
             tracked_pids.append(ow_pid)
             webui_port = OPENWEBUI_PORT
-        elif plan["webui"] == "librechat":
-            lc_pid, webui_extra = launch_librechat(state, models, gateway_api_key=internal_key)
-            tracked_pids.append(lc_pid)
-            webui_port = LIBRECHAT_PORT
     except Exception:
-        cleanup_failed_launch(tracked_pids, is_librechat=(plan["webui"] == "librechat"))
+        cleanup_failed_launch(tracked_pids)
         raise
 
     # Step 4: Open Public Tunnel(s)
@@ -2507,7 +1871,7 @@ def run_service_launcher():
             primary_port = gw_port
     except Exception:
         tracked_pids.extend(tunnel_pids)
-        cleanup_failed_launch(tracked_pids, is_librechat=(plan["webui"] == "librechat"))
+        cleanup_failed_launch(tracked_pids)
         raise
     tracked_pids.extend(tunnel_pids)
 
@@ -2631,28 +1995,7 @@ def run_service_launcher():
             ("Sync interval", f"{SYNC_INTERVAL_SEC} seconds")
         ]
         sections.extend([("Open WebUI Access", ow_access), ("Open WebUI Persistence", ow_storage)])
-        notes.append("On first visit to Open WebUI, register the initial Admin account. Subsequent signups are blocked unless ALLOW_PUBLIC_REGISTRATION is enabled.")
-
-    if plan["webui"] == "librechat":
-        webui_url = _first_url(webui_endpoints)
-        creds = webui_extra["creds"]
-        access_rows = [
-            ("Web UI URL", webui_url),
-            ("Login email", creds["email"]),
-            ("Password", creds["password"]),
-            ("Password source", webui_extra["password_source"]),
-            ("Public registration", ("OPEN", "warn") if ALLOW_PUBLIC_REGISTRATION else ("CLOSED", "ok")),
-            ("Backend route", f"{GATEWAY_API}/v1/ (THINKING_MODE enforced)"),
-            ("LibreChat version", webui_extra["version"])
-        ]
-        storage_rows = [
-            ("Markdown export", webui_extra["md_dir"] if AUTO_EXPORT_LIBRECHAT_MD else "Disabled"),
-            ("JSON history", webui_extra["json_dir"] if AUTO_EXPORT_LIBRECHAT_MD else "Disabled"),
-            ("Database backup", f"{webui_extra['db_archive']} (2-generation rotation)"),
-            ("Sync interval", f"{SYNC_INTERVAL_SEC} seconds")
-        ]
-        sections.extend([("LibreChat Access", access_rows), ("LibreChat Persistence", storage_rows)])
-        notes.append("Admin credentials are stored in Drive: librechat_data/admin_credentials.json. Run Cell 3 for service telemetry and benchmarking.")
+        notes.append("On first visit to Open WebUI, register the initial Admin account (ENABLE_INITIAL_ADMIN_SIGNUP=true). Subsequent signups are blocked unless ALLOW_PUBLIC_REGISTRATION is enabled.")
 
     render_report(plan["title"], f"Online since {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", sections, notes, code_blocks)
 

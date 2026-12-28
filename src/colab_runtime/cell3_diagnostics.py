@@ -34,7 +34,6 @@ APP_NAME = "Bamboysan LLM Runtime COLAB"
 OLLAMA_API = "http://127.0.0.1:11434"
 GATEWAY_API = "http://127.0.0.1:11435"
 OPENWEBUI_API = "http://127.0.0.1:8080"
-LIBRECHAT_API = "http://127.0.0.1:3080"
 STATE_FILE = Path("/content/ollama_workspace_state.json")
 LOCAL_LOG_DIR = Path("/content/runtime_logs")
 VALID_HEALTH_CODES = (200, 204, 301, 302, 401)
@@ -371,20 +370,12 @@ def run_telemetry():
 
     gw_health = http_json(f"{GATEWAY_API}/healthz")
     ow_up = http_alive(f"{OPENWEBUI_API}/health")
-    lc_up = http_alive(f"{LIBRECHAT_API}/health")
     gw_metrics = http_json(f"{GATEWAY_API}/metrics")
     if gw_metrics is None and (logs_dir / "gateway_usage.json").exists():
         try:
             gw_metrics = json.loads((logs_dir / "gateway_usage.json").read_text(encoding="utf-8"))
         except Exception:
             gw_metrics = None
-
-    backup_info = {}
-    if (logs_dir / "librechat_backup_status.json").exists():
-        try:
-            backup_info = json.loads((logs_dir / "librechat_backup_status.json").read_text(encoding="utf-8"))
-        except Exception:
-            backup_info = {}
 
     ow_backup_info = {}
     if (logs_dir / "openwebui_backup_status.json").exists():
@@ -419,13 +410,12 @@ def run_telemetry():
         ("Thinking mode", active_thinking),
         ("Ollama / Installed models", f"{state.get('ollama_version', '-')} | {len(installed)} model(s)"),
         ("API Gateway (port 11435)", (f"ONLINE (limit {gw_health.get('rate_limit_rpm', 0)} rpm)", "ok") if gw_health else ("INACTIVE", "info")),
-        ("Open WebUI (port 8080)", ("ONLINE", "ok") if ow_up else ("INACTIVE", "info")),
-        ("LibreChat Web UI (port 3080)", ("ONLINE", "ok") if lc_up else ("INACTIVE", "info"))
+        ("Open WebUI (port 8080)", ("ONLINE", "ok") if ow_up else ("INACTIVE", "info"))
     ]
     if active_svc.get("dual_mode"):
-        svc_rows.append(("Active mode", ("DUAL MODE (API + Web UI)", "ok")))
+        svc_rows.append(("Active mode", ("DUAL MODE (API + Open WebUI)", "ok")))
     if active_svc.get("endpoints"):
-        default_probe = "/health" if active_svc.get("service") in ("LIBRECHAT", "OPENWEBUI") else ("/healthz" if gw_health else "/v1/models")
+        default_probe = "/health" if active_svc.get("service") == "OPENWEBUI" else ("/healthz" if gw_health else "/v1/models")
         for name, info in active_svc["endpoints"].items():
             url = info.get("url", "-")
             ep_probe = info.get("check_path") or ("/health" if info.get("role") == "webui" else ("/healthz" if info.get("role") == "api" else default_probe))
@@ -442,10 +432,6 @@ def run_telemetry():
         svc_rows.append(("Latest Open WebUI backup",
                          f"{ow_backup_info.get('updated_at', '-')} ({fmt_bytes(ow_backup_info.get('primary_size_bytes', 0))}, "
                          f"{ow_backup_info.get('generations', 1)} gen)"))
-    if backup_info:
-        svc_rows.append(("Latest LibreChat backup",
-                         f"{backup_info.get('updated_at', '-')} ({fmt_bytes(backup_info.get('primary_size_bytes', 0))}, "
-                         f"{backup_info.get('generations', 1)} gen)"))
 
     hw_rows = [
         ("GPU", hw["gpu"]),
@@ -553,9 +539,6 @@ def run_telemetry():
         ow_srv_log = _resolve_log("openwebui_server.log")
         if ow_up or ow_srv_log.exists():
             log_candidates.append(("Open WebUI Server Log", ow_srv_log))
-        lc_srv_log = _resolve_log("librechat_server.log")
-        if lc_up or lc_srv_log.exists():
-            log_candidates.append(("LibreChat Server Log", lc_srv_log))
         for label, path in log_candidates:
             if path.exists():
                 code_blocks.append((f"{label} (last {LOG_TAIL_LINES} lines)", read_tail(path, int(LOG_TAIL_LINES))))
@@ -572,7 +555,6 @@ def run_telemetry():
             "active_service": active_svc,
             "gateway_metrics": gw_metrics,
             "openwebui_backup": ow_backup_info,
-            "librechat_backup": backup_info,
             "benchmark": bench
         }
         diag_path.write_text(json.dumps(diag_payload, indent=2), encoding="utf-8")

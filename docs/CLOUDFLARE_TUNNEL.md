@@ -1,6 +1,6 @@
 # Cloudflare Named Tunnel Setup Guide
 
-Using a **Cloudflare Named Tunnel** lets you expose your Google Colab API Gateway, Open WebUI, or LibreChat Web UI on a **permanent custom domain** (for example `https://api.yourdomain.com` or `https://chat.yourdomain.com`) for free, with no random URL changes between sessions, no TryCloudflare HTTP `429` rate limits, and no interstitial browser warnings.
+Using a **Cloudflare Named Tunnel** lets you expose your Google Colab API Gateway or Open WebUI on a **permanent custom domain** (for example `https://api.yourdomain.com` or `https://chat.yourdomain.com`) for free, with no random URL changes between sessions, no TryCloudflare HTTP `429` rate limits, and no interstitial browser warnings.
 
 ---
 
@@ -22,10 +22,8 @@ Using a **Cloudflare Named Tunnel** lets you expose your Google Colab API Gatewa
 | Cell 2 Service | Recommended Subdomain | Local Origin URL |
 | :--- | :--- | :--- |
 | `URL Tunnel (API Only)` | `api.yourdomain.com` | `http://127.0.0.1:11435` |
-| `Open WebUI (Fast Chat + Thinking UI)` | `chat.yourdomain.com` | `http://127.0.0.1:8080` |
-| `LibreChat Web UI (Enterprise + MongoDB)` | `chat.yourdomain.com` | `http://127.0.0.1:3080` |
+| `Open WebUI (Chat + Thinking UI)` | `chat.yourdomain.com` | `http://127.0.0.1:8080` |
 | `Dual Mode (API Tunnel + Open WebUI)` | `chat.yourdomain.com` (Web UI) + `api.yourdomain.com` (API) | `:8080` (Web UI) and `:11435` (API) |
-| `Dual Mode (API Tunnel + LibreChat)` | `chat.yourdomain.com` (Web UI) + `api.yourdomain.com` (API) | `:3080` (Web UI) and `:11435` (API) |
 
 > **Note**: Cell 2 always runs the unified **API Gateway** on `http://127.0.0.1:11435` (even if API key auth and rate limiting are disabled) so `THINKING_MODE` and categorized usage metrics remain active. Point API Public Hostnames to `:11435`, not `:11434`.
 
@@ -43,7 +41,7 @@ Using a **Cloudflare Named Tunnel** lets you expose your Google Colab API Gatewa
 With a single Cloudflare Named Tunnel, you can configure multiple Public Hostnames simultaneously:
 
 - `api.yourdomain.com` -> `http://127.0.0.1:11435`
-- `chat.yourdomain.com` -> `http://127.0.0.1:8080` (for Open WebUI) or `http://127.0.0.1:3080` (for LibreChat)
+- `chat.yourdomain.com` -> `http://127.0.0.1:8080` (Open WebUI)
 
 In **Dual Mode**, Cell 2 binds your Cloudflare Named Tunnel to the primary Web UI port and also opens a free companion `TryCloudflare` (with `localhost.run` fallback) URL for the API endpoint. If you configured both hostnames on your Cloudflare Tunnel, both custom domains (`chat.yourdomain.com` and `api.yourdomain.com`) work simultaneously!
 

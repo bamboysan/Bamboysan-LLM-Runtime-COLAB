@@ -1,6 +1,6 @@
 # Open WebUI Operations Guide
 
-**Open WebUI** provides a fast, lightweight ChatGPT-style interface on port `8080` with native collapsible `<think>...</think>` reasoning bubbles, zero MongoDB overhead, and no Node.js frontend compilation step.
+**Open WebUI** provides a fast, lightweight ChatGPT-style interface on port `8080` with native collapsible `<think>...</think>` reasoning bubbles, no external database daemon overhead, and no Node.js frontend compilation step.
 
 ---
 
@@ -8,7 +8,7 @@
 
 1. Complete **Cell 1** (download/load your model and choose your desired `THINKING_MODE`).
 2. In **Cell 2**, select one of:
-   - **`Open WebUI (Fast Chat + Thinking UI)`** -- Web UI only.
+   - **`Open WebUI (Chat + Thinking UI)`** -- Web UI only.
    - **`Dual Mode (API Tunnel + Open WebUI)`** -- Simultaneous public Web UI + external OpenAI-compatible API endpoint (`:11435`) on two independent tunnels.
 3. Run **Cell 2** and open the generated `Web UI URL`.
 
@@ -24,6 +24,7 @@ Open WebUI is wired strictly through the local **API Gateway** (`http://127.0.0.
 - `OPENAI_API_BASE_URL=http://127.0.0.1:11435/v1`
 - `OPENAI_API_KEY=<per-session internal gateway key>`
 - `ENABLE_PERSISTENT_CONFIG=false` (prevents `webui.db` restored from Google Drive from caching stale API keys, `WEBUI_NAME`, or `ENABLE_SIGNUP` across sessions)
+- `ENABLE_INITIAL_ADMIN_SIGNUP=true` (guarantees first-boot Admin account registration succeeds on a fresh empty `webui.db` even when `ENABLE_SIGNUP=false`)
 - `ENABLE_OLLAMA_API=false` and `OLLAMA_BASE_URL=""` (prevents duplicate model listings and ensures no request bypasses the gateway)
 
 Because all chat traffic flows through port `11435` using a dedicated per-session `GATEWAY_INTERNAL_KEY`:
@@ -37,7 +38,7 @@ Because all chat traffic flows through port `11435` using a dedicated per-sessio
 
 ## Accounts, Branding & Security
 
-- **First-User Admin Registration**: On first boot with an empty database, visit the Web UI URL and create the first account. Open WebUI automatically promotes that first user to **Admin**.
+- **First-User Admin Registration (`ENABLE_INITIAL_ADMIN_SIGNUP=true`)**: On first boot with an empty `webui.db`, visit the Web UI URL and register the initial account. Because `ENABLE_INITIAL_ADMIN_SIGNUP=true` is set alongside `ENABLE_PERSISTENT_CONFIG=false`, initial Admin creation always succeeds even when `ALLOW_PUBLIC_REGISTRATION = False` (`ENABLE_SIGNUP=false`).
 - **`ALLOW_PUBLIC_REGISTRATION`** (`False` by default): Maps to `ENABLE_SIGNUP`. When `False`, additional users cannot self-register after the Admin account exists.
 - **`APP_TITLE`**: Sets `WEBUI_NAME` displayed in the browser tab and interface header.
 - **`WEBUI_SECRET_KEY`**: Automatically generated once and persisted in `AI_LLM_Workspace/openwebui_data/secret_key.txt` so user sessions remain valid across Colab restarts.

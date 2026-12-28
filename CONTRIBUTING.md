@@ -8,7 +8,7 @@ The Google Colab notebook (`Bamboysan_LLM_Runtime_COLAB.ipynb`) is generated det
 
 - `src/colab_runtime/cell0_overview.md` -- Cell 0 Markdown overview
 - `src/colab_runtime/cell1_engine.py` -- Cell 1 Ollama Engine & Model Manager
-- `src/colab_runtime/cell2_gateway.py` -- Cell 2 Service Gateway (API Gateway, Open WebUI, LibreChat, Dual Mode, Tunnels)
+- `src/colab_runtime/cell2_gateway.py` -- Cell 2 Service Gateway (API Gateway, Open WebUI, Dual Mode, Tunnels)
 - `src/colab_runtime/cell3_diagnostics.py` -- Cell 3 Telemetry, Benchmark & Diagnostics
 
 ## Contributor Workflow

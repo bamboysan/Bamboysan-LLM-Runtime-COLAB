@@ -2,6 +2,16 @@
 
 All notable changes to **Bamboysan LLM Runtime COLAB** are documented in this file.
 
+## 2026-12-28 -- Streamlined Open WebUI & Dual Mode Focus (LibreChat Removal + Initial Admin Signup Fix)
+
+### Changed
+- **Removed LibreChat & MongoDB Stack**: Retired the legacy LibreChat, Node.js build cache, MongoDB (`mongod`/`pymongo`), and Markdown/JSON export code paths (archived at Git tag `legacy-librechat`) along with `docs/LIBRECHAT_GUIDE.md` so the runtime focuses 100% on fast, zero-build Open WebUI and authenticated API serving.
+- **Simplified Cell 2 to 3 Service Modes & 5 Focused Sections (18 `#@param` Fields)**: Streamlined `SELECT_SERVICE` to `URL Tunnel (API Only)`, `Open WebUI (Chat + Thinking UI)`, and `Dual Mode (API Tunnel + Open WebUI)` (retaining graceful legacy `"URL Tunnel"` fallback), removing 7 LibreChat-only form inputs and keeping Cell 2 crisp and fast to configure.
+- **Synchronized Docs, Issue Templates, Policies & Validation**: Updated `README.md`, `docs/OPENWEBUI_GUIDE.md`, `docs/API_USAGE.md`, `docs/CLOUDFLARE_TUNNEL.md`, `SECURITY.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, and `scripts/validate_notebook.py` with strict forbidden-remnant checks.
+
+### Fixed
+- **Open WebUI First-Boot Admin Registration (`ENABLE_INITIAL_ADMIN_SIGNUP=true`)**: Explicitly set `"ENABLE_INITIAL_ADMIN_SIGNUP": "true"` alongside `"ENABLE_SIGNUP"` and `"ENABLE_PERSISTENT_CONFIG": "false"` in `build_openwebui_env()`, ensuring initial Admin account creation always succeeds on a fresh empty `webui.db` even when `ALLOW_PUBLIC_REGISTRATION = False` while keeping subsequent public signups blocked.
+
 ## 2026-12-28 -- Open WebUI, Dual Mode, Modular `src/` Bundler & 4 Audited Bug Fixes
 
 ### Added

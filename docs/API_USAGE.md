@@ -1,6 +1,6 @@
 # API Gateway Usage & IDE Integrations
 
-In **Bamboysan LLM Runtime COLAB**, the built-in aiohttp **API Gateway** (`127.0.0.1:11435`) always fronts the local Ollama server (`127.0.0.1:11434`) across every service mode (`URL Tunnel`, `Open WebUI`, `LibreChat`, and `Dual Mode`). All external API traffic and internal Web UI traffic receives consistent authentication, rate limiting, `THINKING_MODE` enforcement, zero-buffer streaming, and categorized usage accounting.
+In **Bamboysan LLM Runtime COLAB**, the built-in aiohttp **API Gateway** (`127.0.0.1:11435`) always fronts the local Ollama server (`127.0.0.1:11434`) across every service mode (`URL Tunnel (API Only)`, `Open WebUI (Chat + Thinking UI)`, and `Dual Mode (API Tunnel + Open WebUI)`). All external API traffic and internal Web UI traffic receives consistent authentication, rate limiting, `THINKING_MODE` enforcement, zero-buffer streaming, and categorized usage accounting.
 
 ---
 
@@ -42,7 +42,7 @@ Configure `RATE_LIMIT_RPM` in Cell 2 (`0` disables rate limiting). Enforcement u
 
 ## Thinking Mode Pass-Through (`THINKING_MODE`)
 
-Set `THINKING_MODE` in Cell 1 Section 3 before launching Cell 2 (applies uniformly to external API clients, Open WebUI, and LibreChat):
+Set `THINKING_MODE` in Cell 1 Section 2 before launching Cell 2 (applies uniformly to external API clients and Open WebUI):
 
 - **`Auto (Model Default)`**: Request JSON bodies are forwarded untouched.
 - **`Thinking ON (Full Reasoning)`** / **`Thinking OFF (Fast Direct)`**:
